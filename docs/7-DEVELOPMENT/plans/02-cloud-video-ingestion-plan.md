@@ -30,16 +30,18 @@ MVP 不做逐帧视觉理解。NotebookLM 的 YouTube 输入同样只导入 tran
 
 ## 代码证据与真实缺口
 
+content-core 已升级到 2.x（`content-core>=2.0.4,<3`），处理器路径 `content_core/processors/{video,audio,youtube}.py` 保持不变，但抽取配置改走 `ContentCoreConfig`（keyword-only），且 2.x 不再自动删除上传文件——`open_notebook/graphs/source.py` 已在边界处补回 `delete_source` 行为。
+
 | 现状 | 代码证据 | 结论 |
 |---|---|---|
 | 上传视频抽音轨 | `content_core/processors/video.py`（依赖包） | FFprobe 选音轨、FFmpeg 转 MP3，现有能力可复用 |
 | 长音频转写 | `content_core/processors/audio.py`（依赖包） | 超过 10 分钟会切段并并发 STT，但只拼接文本，没有句级时间戳 |
 | YouTube 字幕 | `content_core/processors/youtube.py`（依赖包） | 主路径和字幕回退都存在，原始 transcript 已含时间戳 |
 | 时间戳丢失 | `open_notebook/graphs/source.py` | `processed_state.metadata` 未写入 Source，问题在持久化边界，不在字幕提取器 |
-| 后台处理 | `commands/source_commands.py`、`supervisord.conf` | Source 处理已有重试 Worker，不需要再引入 Celery/Redis |
+| 后台处理 | `commands/source_commands.py`、`supervisord.conf` | Source 处理已有重试 Worker，不需要再引入 Celery/Redis（[ADR-004](../decisions/ADR-004-background-workers.md)：队列实现是可替换细节） |
 | 检索引用 | `commands/embedding_commands.py`、`source_embedding` | Chunk 目前只有 `source/order/content/embedding`，无法映射回视频时间 |
 
-面试中可以把这个案例讲成一次完整的链路诊断：**上游已经产生数据，但领域模型没有承接，最终用户仍看不到时间戳；修复应落在数据契约和持久化边界，而不是重复开发提取器。**
+面试中可以把这个案例讲成一次完整的链路诊断：**上游已经产生数据，但领域模型没有承接，最终用户仍看不到时间戳；修复应落在数据契约和持久化边界，而不是重复开发提取器。** 这与 [ADR-002](../decisions/ADR-002-external-libraries.md) 一致：文件、URL 和音视频的提取在 content-core 内完成，本仓只承接知识层的数据契约。
 
 ## 现有产品对比
 
@@ -79,7 +81,7 @@ MVP 不做逐帧视觉理解。NotebookLM 的 YouTube 输入同样只导入 tran
 ## 选定的数据流
 
 1. API 创建 `Source` 和 `process_source` 任务，立即返回任务 ID。
-2. Worker 识别输入类型：上传文件、YouTube、Bilibili 或普通 URL。
+2. Worker 识别输入类型：上传文件、YouTube、Bilibili 或普通 URL。普通 URL 已接入 content-core 2.x 的 engine 体系（`auto/simple/firecrawl/jina/crawl4ai`），按 `ContentSettings` 持久化设置选取，Crawl4AI 可本地或经 `CRAWL4AI_API_URL` 远程；视频平台走专用字幕/音频链路，不混入 URL engine。
 3. 平台适配器读取 canonical URL、标题、时长、封面、字幕和章节。
 4. 有字幕时把现有 `text/start/duration` 规范化为统一 segment；没有字幕时再通过平台适配器下载音轨。
 5. FFmpeg 将音轨统一为 STT 可接受的格式；FFmpeg 是现有镜像依赖，无需新增媒体框架。[官方文档](https://ffmpeg.org/documentation.html)
@@ -109,7 +111,7 @@ MVP 不做逐帧视觉理解。NotebookLM 的 YouTube 输入同样只导入 tran
 
 ### 最小可用版
 
-- Open Notebook 原有镜像：Next.js、FastAPI、Worker、FFmpeg。
+- Open Notebook 原有镜像：Next.js、FastAPI、Worker、FFmpeg；Docling/Crawl4AI 为 opt-in 运行时，按需通过 `OPEN_NOTEBOOK_ENABLE_DOCLING`/`OPEN_NOTEBOOK_ENABLE_CRAWL4AI` 启用，下载缓存落在 `/app/data`，`GET /capabilities` 报告实际可用性。
 - SurrealDB/RocksDB：业务数据、segments、任务和 embeddings。
 - `yt-dlp`：仅安装到 Open Notebook Worker 镜像。
 - 云 STT：沿用 Esperanto 已支持 Provider，不新建 GPU 服务。
@@ -149,7 +151,7 @@ MVP 不做逐帧视觉理解。NotebookLM 的 YouTube 输入同样只导入 tran
 ### 阶段 3：视觉增强
 
 - 只对用户显式开启的视频做场景切分。
-- 关键帧运行 OCR，结果以带时间戳 segment 合并进 RAG。
+- 关键帧运行 OCR，结果以带时间戳 segment 合并进 RAG；OCR 优先复用已 opt-in 启用的 Docling OCR 能力（[ADR-007](../decisions/ADR-007-optin-runtimes.md)），不另造 OCR 链路。
 - 只有 OCR 仍不足时才调用多模态模型分析关键帧。
 
 ## 验收标准

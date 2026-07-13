@@ -28,6 +28,8 @@ Open Notebook 是一个可自托管的 AI 研究助手：用户导入 PDF、网�
 
 ## 技术栈与替代方案
 
+以下选型与项目已记录的决策一致：模型访问（LLM/Embedding/TTS/STT）经 Esperanto、内容提取（文件/URL/音视频）经 content-core、播客音频生成经 podcast-creator，本仓只做知识层（[ADR-002](../decisions/ADR-002-external-libraries.md)）；核心 provider-agnostic，引入某供应商独家能力需另起 PDR（[PDR-002](../decisions/PDR-002-provider-agnostic-core.md)）；长任务走后台 Worker，队列实现是可替换细节（[ADR-004](../decisions/ADR-004-background-workers.md)）。
+
 | 选型 | 为什么适合当前项目 | 对比方案 | 取舍 |
 |---|---|---|---|
 | Next.js 16 + React 19 + TypeScript | 适合复杂交互、响应式多端和服务端代理；类型系统保护大型前端重构 | Vue/Nuxt：同样可行；纯 SPA：部署更简单但运行时配置和代理能力弱 | 团队已有 React 生态，保留 |
@@ -39,7 +41,7 @@ Open Notebook 是一个可自托管的 AI 研究助手：用户导入 PDF、网�
 | LangGraph | 用显式节点和状态表示提取、检索、模型调用、保存等流程；支持 checkpoint | 普通函数链：简单流程更合适；Temporal：分布式可靠性更强但过重 | AI 流程复杂度已足以使用状态图；其 checkpoint 语义见[官方文档](https://docs.langchain.com/oss/python/langgraph/persistence) |
 | surreal-commands Worker | 复用 SurrealDB 保存任务，无需个人用户再部署 Redis | Celery + Redis：生态成熟、吞吐更高，但增加两个运维对象 | 当前保留；出现公平调度或吞吐瓶颈再换 |
 | Esperanto / OpenAI-compatible | 统一 LLM、Embedding、STT、TTS；支持 OpenAI、Anthropic、Ollama、LM Studio 等 | 每家 SDK 直接接入：可使用独有能力，但业务代码会被供应商 API 渗透 | 用统一接口处理主路径，特殊能力只在确有需求时下沉 |
-| content-core + FFmpeg | 复用现有文档、网页、YouTube、音视频抽取链路 | 每种格式自行实现：可控但重复造轮子、维护站点适配成本高 | 保留并在边缘增加平台适配器 |
+| content-core 2.x + FFmpeg | 复用现有文档、网页、YouTube、音视频抽取链路；2.x 经 `ContentCoreConfig` 暴露 URL/文档 engine 选择（`auto/simple/firecrawl/jina/crawl4ai` 与 `auto/docling/simple`） | 每种格式自行实现：可控但重复造轮子、维护站点适配成本高 | 保留并在边缘增加平台适配器；Docling/Crawl4AI 为 opt-in 运行时，按需启用 |
 | Fernet | 用部署者掌握的密钥加密数据库中的模型凭据，简单且支持离线自托管 | KMS/Vault：轮换和审计更强，但个人部署成本高 | 单实例保留；SaaS 阶段再接 KMS |
 | Docker Compose | 两个核心服务即可启动，跨 Linux/Windows/macOS，适合单服务器 | Kubernetes：支持调度与 HA，但对个人部署明显过度 | 服务器单实例仍用 Compose；达到多副本门槛再升级 |
 
@@ -57,7 +59,7 @@ Open Notebook 是一个可自托管的 AI 研究助手：用户导入 PDF、网�
 
 ## 为什么不是“PostgreSQL + 独立向量数据库”
 
-两种方案都属于行业常见做法，不存在“RAG 必须拆库”的规则。
+两种方案都属于行业常见做法，不存在”RAG 必须拆库”的规则。选择 SurrealDB 是项目已记录的决策（[ADR-001](../decisions/ADR-001-surrealdb.md)），下文是其面向面试的展开。
 
 当前选择 SurrealDB 的核心理由是：
 
