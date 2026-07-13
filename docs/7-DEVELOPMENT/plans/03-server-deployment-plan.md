@@ -91,14 +91,14 @@ Next.js 官方同样建议自托管时在应用前使用反向代理：[Self-hos
 ### 持久化
 
 - SurrealDB：持久化 `/mydata`。
-- Open Notebook：持久化 `/app/data`，覆盖上传、SQLite checkpoint、播客产物，以及 opt-in 启用的 Docling/Crawl4AI 运行时下载缓存（可能达数 GB，需纳入备份与容量评估）。
+- Open Notebook：持久化 `/app/data`，覆盖上传、SQLite checkpoint、播客产物，以及 opt-in 启用的 Docling/Crawl4AI 运行时下载缓存（容量影响见容量建议）。
 - Caddy：持久化证书数据与配置。
 - 为卷设置清晰稳定的名字，避免因 Compose 项目目录改名创建空卷。
 
 ### 稳定性
 
 - 固定 Open Notebook 与 SurrealDB 的精确版本标签。
-- 保留 `/health` 作为 Liveness；新增 Readiness 检查数据库连接与 Migration 状态（`api/routers/config.py` 已提供 `check_database_health()` 可复用）。`GET /capabilities` 可作为 opt-in 运行时（Docling/Crawl4AI）可用性的运维探针，但运行时缺失属于降级而非未就绪，不应据此让实例 NotReady。Worker 通过命令心跳或测试任务单独验证，不能由 API 存活代替。
+- 保留 `/health` 作为 Liveness；新增 Readiness 检查数据库连接与 Migration 状态。数据库连通性可复用 `api/routers/config.py` 的 `check_database_health()`（仅 `RETURN 1`，不查 migration），migration 状态需另查 `_sbl_migrations`。`GET /api/capabilities` 可作为 opt-in 运行时（Docling/Crawl4AI）可用性的运维探针，但运行时缺失属于降级而非未就绪，不应据此让实例 NotReady。Worker 通过命令心跳或测试任务单独验证，不能由 API 存活代替。
 - 给 SurrealDB、API/UI 添加 healthcheck；应用等待数据库健康后启动。
 - 使用 `restart: unless-stopped`。
 - 设置合理的 CPU、内存和日志轮转上限，避免 FFmpeg/STT 或日志占满服务器。
@@ -127,7 +127,7 @@ SURREAL_DATABASE=open_notebook
 - 不使用 `.env.example` 中已失效的 `BASIC_AUTH_*` 作为保护手段；当前代码读取的是 `OPEN_NOTEBOOK_PASSWORD`。
 - 不在 Git、Shell history、日志或截图中暴露 secrets。
 - `/docs`、`/openapi.json` 是否公网开放需要显式决定；个人生产实例默认由反向代理限制。
-- Docling/Crawl4AI 等 opt-in 重型运行时通过 `OPEN_NOTEBOOK_ENABLE_DOCLING`、`OPEN_NOTEBOOK_ENABLE_CRAWL4AI`、`CRAWL4AI_API_URL` 按需启用；首次启动会联网安装并缓存到 `/app/data`。不需要文档 OCR 或 JS 渲染抓取时保持关闭，镜像更小、启动更快（[ADR-007](../decisions/ADR-007-optin-runtimes.md)）；离线/气隙环境无法完成首次安装，应保持关闭并在 `GET /capabilities` 中确认其不可用。
+- Docling/Crawl4AI 等 opt-in 重型运行时通过 `OPEN_NOTEBOOK_ENABLE_DOCLING`、`OPEN_NOTEBOOK_ENABLE_CRAWL4AI`、`CRAWL4AI_API_URL` 按需启用；首次启动会联网安装并缓存到 `/app/data`。不需要文档 OCR 或 JS 渲染抓取时保持关闭，镜像更小、启动更快（[ADR-007](../decisions/ADR-007-optin-runtimes.md)）；离线/气隙环境无法完成首次安装，应保持关闭并在 `GET /api/capabilities` 中确认其不可用。
 
 ## 实施步骤
 

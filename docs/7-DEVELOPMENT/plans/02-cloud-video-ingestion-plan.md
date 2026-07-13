@@ -30,13 +30,13 @@ MVP 不做逐帧视觉理解。NotebookLM 的 YouTube 输入同样只导入 tran
 
 ## 代码证据与真实缺口
 
-content-core 已升级到 2.x（`content-core>=2.0.4,<3`），处理器路径 `content_core/processors/{video,audio,youtube}.py` 保持不变，但抽取配置改走 `ContentCoreConfig`（keyword-only），且 2.x 不再自动删除上传文件——`open_notebook/graphs/source.py` 已在边界处补回 `delete_source` 行为。
+content-core 已升级到 2.x（`content-core>=2.0.4,<3`），处理器路径在 2.x 重构为子目录：video/audio 落在 `content_core/processors/media/`、youtube 落在 `content_core/processors/url/`；抽取配置改走 `ContentCoreConfig`（keyword-only），且 2.x 不再自动删除上传文件——`open_notebook/graphs/source.py` 已在边界处补回 `delete_source` 行为。
 
 | 现状 | 代码证据 | 结论 |
 |---|---|---|
-| 上传视频抽音轨 | `content_core/processors/video.py`（依赖包） | FFprobe 选音轨、FFmpeg 转 MP3，现有能力可复用 |
-| 长音频转写 | `content_core/processors/audio.py`（依赖包） | 超过 10 分钟会切段并并发 STT，但只拼接文本，没有句级时间戳 |
-| YouTube 字幕 | `content_core/processors/youtube.py`（依赖包） | 主路径和字幕回退都存在，原始 transcript 已含时间戳 |
+| 上传视频抽音轨 | `content_core/processors/media/video.py`（依赖包） | FFprobe 选音轨、FFmpeg 转 MP3，现有能力可复用 |
+| 长音频转写 | `content_core/processors/media/audio.py`（依赖包） | 超过 10 分钟会切段并并发 STT，但只拼接文本，没有句级时间戳 |
+| YouTube 字幕 | `content_core/processors/url/youtube.py`（依赖包） | 主路径和字幕回退都存在，原始 transcript 已含时间戳 |
 | 时间戳丢失 | `open_notebook/graphs/source.py` | `processed_state.metadata` 未写入 Source，问题在持久化边界，不在字幕提取器 |
 | 后台处理 | `commands/source_commands.py`、`supervisord.conf` | Source 处理已有重试 Worker，不需要再引入 Celery/Redis（[ADR-004](../decisions/ADR-004-background-workers.md)：队列实现是可替换细节） |
 | 检索引用 | `commands/embedding_commands.py`、`source_embedding` | Chunk 目前只有 `source/order/content/embedding`，无法映射回视频时间 |
@@ -111,7 +111,7 @@ content-core 已升级到 2.x（`content-core>=2.0.4,<3`），处理器路径 `c
 
 ### 最小可用版
 
-- Open Notebook 原有镜像：Next.js、FastAPI、Worker、FFmpeg；Docling/Crawl4AI 为 opt-in 运行时，按需通过 `OPEN_NOTEBOOK_ENABLE_DOCLING`/`OPEN_NOTEBOOK_ENABLE_CRAWL4AI` 启用，下载缓存落在 `/app/data`，`GET /capabilities` 报告实际可用性。
+- Open Notebook 原有镜像：Next.js、FastAPI、Worker、FFmpeg；Docling/Crawl4AI 为 opt-in 运行时，按需通过 `OPEN_NOTEBOOK_ENABLE_DOCLING`/`OPEN_NOTEBOOK_ENABLE_CRAWL4AI` 启用，下载缓存落在 `/app/data`，`GET /api/capabilities` 报告实际可用性。
 - SurrealDB/RocksDB：业务数据、segments、任务和 embeddings。
 - `yt-dlp`：仅安装到 Open Notebook Worker 镜像。
 - 云 STT：沿用 Esperanto 已支持 Provider，不新建 GPU 服务。
@@ -151,7 +151,7 @@ content-core 已升级到 2.x（`content-core>=2.0.4,<3`），处理器路径 `c
 ### 阶段 3：视觉增强
 
 - 只对用户显式开启的视频做场景切分。
-- 关键帧运行 OCR，结果以带时间戳 segment 合并进 RAG；OCR 优先复用已 opt-in 启用的 Docling OCR 能力（[ADR-007](../decisions/ADR-007-optin-runtimes.md)），不另造 OCR 链路。
+- 关键帧运行 OCR，结果以带时间戳 segment 合并进 RAG。OCR 依赖已 opt-in 启用的 Docling（[ADR-007](../decisions/ADR-007-optin-runtimes.md)，其 OCR 原本面向文档解析，此处复用于图像帧）；Docling 未启用时阶段 3 不执行，明确为可选增强而非默认链路。
 - 只有 OCR 仍不足时才调用多模态模型分析关键帧。
 
 ## 验收标准

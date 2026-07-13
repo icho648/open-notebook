@@ -100,7 +100,7 @@ FILTERS lowercase, ngram(2,3);
 - `note.title`
 - `note.content`
 
-新增 `fn::text_search_zh`，保留现有 `fn::text_search` 作为英文/代码路径和回滚入口。迁移同时提供 `_down` 文件，避免升级后无法恢复。该 migration 遵循 [ADR-006](../decisions/ADR-006-migration-granularity.md)：一个 PR 一个 migration、按合并顺序编号、merge 后不压缩合并；不要为了"整洁"把多个 schema 变更事后 squash 成一个。
+新增 `fn::text_search_zh`，保留现有 `fn::text_search` 作为英文/代码路径和回滚入口。迁移同时提供 `_down` 文件，避免升级后无法恢复（遵循 [ADR-006](../decisions/ADR-006-migration-granularity.md)）。
 
 ### 为什么首期不用 jieba
 
