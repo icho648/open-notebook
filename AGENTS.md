@@ -43,3 +43,17 @@ Or all at once: `make start-all` (status: `make status`, stop: `make stop-all`).
 | Decision log (ADRs/PDRs) | [docs/7-DEVELOPMENT/decisions/](docs/7-DEVELOPMENT/decisions/) |
 | Contribution process (issue-first, PRs) | [docs/7-DEVELOPMENT/contributing.md](docs/7-DEVELOPMENT/contributing.md) |
 | User/operator docs (install, configure, troubleshoot) | [docs/](docs/index.md) |
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked as local Markdown under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Local issues use the default mattpocock/skills triage roles. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single-context repository with an optional root `CONTEXT.md` and decision records under `docs/7-DEVELOPMENT/decisions/`. See `docs/agents/domain.md`.

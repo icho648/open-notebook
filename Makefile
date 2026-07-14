@@ -173,7 +173,7 @@ worker-restart: worker-stop
 	@$(MAKE) worker-start
 
 # === Service Management ===
-start-all:
+start-all: stop-all
 	@echo "🚀 Starting Open Notebook (Database + API + Worker + Frontend)..."
 	@echo "📊 Starting SurrealDB..."
 	@docker compose -f docker-compose.dev.yml up -d surrealdb
