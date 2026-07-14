@@ -81,7 +81,7 @@ RRF 只依赖每路结果的排名，容易解释、测试和回滚，不需要�
 
 ## 阶段 2：增加中文 Analyzer 与并行索引
 
-通过下一条数据库 Migration（当前序号应为 `16.surrealql`，实施前重新确认）新增中文 Analyzer，不直接覆盖已有 `my_analyzer`：
+通过下一条数据库 Migration（当前序号应为 `23.surrealql`；截至撰写时最新为 `22.surrealql`，实施前重新确认）新增中文 Analyzer，不直接覆盖已有 `my_analyzer`：
 
 ```surrealql
 DEFINE ANALYZER cjk_analyzer
@@ -100,7 +100,7 @@ FILTERS lowercase, ngram(2,3);
 - `note.title`
 - `note.content`
 
-新增 `fn::text_search_zh`，保留现有 `fn::text_search` 作为英文/代码路径和回滚入口。迁移同时提供 `_down` 文件，避免升级后无法恢复。
+新增 `fn::text_search_zh`，保留现有 `fn::text_search` 作为英文/代码路径和回滚入口。迁移同时提供 `_down` 文件，避免升级后无法恢复（遵循 [ADR-006](../decisions/ADR-006-migration-granularity.md)）。
 
 ### 为什么首期不用 jieba
 

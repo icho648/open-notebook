@@ -4,7 +4,7 @@
 
 把 Open Notebook 部署在一台公网 Linux 服务器上，个人通过手机、Windows 和 Mac 浏览器访问；应用、SurrealDB 和 RocksDB 都运行在服务器，不要求任何个人电脑常驻。
 
-本计划不把“服务器部署”误写成“多用户 SaaS”：首期仍是一个用户、一个实例、一个数据库，只做生产安全、持久化、备份和多端访问。
+本计划不把”服务器部署”误写成”多用户 SaaS”：首期仍是一个用户、一个实例、一个数据库，只做生产安全、持久化、备份和多端访问（与 [PDR-001](../decisions/PDR-001-single-user-first.md) 一致：单用户优先，但数据模型与部署边界不预先排除未来多用户）。
 
 ## 目标架构
 
@@ -33,7 +33,7 @@
 
 当前 `docker-compose.yml` 已能启动 Open Notebook 与 SurrealDB，但偏向本地零配置：
 
-- SurrealDB 和 API 端口直接映射到宿主机。
+- API 端口 `5055` 仍直接映射到宿主机公网；SurrealDB 的 `8000` 已绑定 `127.0.0.1`，生产环境仍应只走容器私有网络。
 - 数据库默认账号可能回退到 `root/root`。
 - 加密密钥示例是固定占位值。
 - `CORS_ORIGINS` 默认允许任意来源。
@@ -91,14 +91,14 @@ Next.js 官方同样建议自托管时在应用前使用反向代理：[Self-hos
 ### 持久化
 
 - SurrealDB：持久化 `/mydata`。
-- Open Notebook：持久化 `/app/data`，覆盖上传、SQLite checkpoint 和播客产物。
+- Open Notebook：持久化 `/app/data`，覆盖上传、SQLite checkpoint、播客产物，以及 opt-in 启用的 Docling/Crawl4AI 运行时下载缓存（容量影响见容量建议）。
 - Caddy：持久化证书数据与配置。
 - 为卷设置清晰稳定的名字，避免因 Compose 项目目录改名创建空卷。
 
 ### 稳定性
 
 - 固定 Open Notebook 与 SurrealDB 的精确版本标签。
-- 保留 `/health` 作为 Liveness；新增 Readiness 检查数据库连接与 Migration 状态。Worker 通过命令心跳或测试任务单独验证，不能由 API 存活代替。
+- 保留 `/health` 作为 Liveness；新增 Readiness 检查数据库连接与 Migration 状态。数据库连通性可复用 `api/routers/config.py` 的 `check_database_health()`（仅 `RETURN 1`，不查 migration），migration 状态需另查 `_sbl_migrations`。`GET /api/capabilities` 可作为 opt-in 运行时（Docling/Crawl4AI）可用性的运维探针，但运行时缺失属于降级而非未就绪，不应据此让实例 NotReady。Worker 通过命令心跳或测试任务单独验证，不能由 API 存活代替。
 - 给 SurrealDB、API/UI 添加 healthcheck；应用等待数据库健康后启动。
 - 使用 `restart: unless-stopped`。
 - 设置合理的 CPU、内存和日志轮转上限，避免 FFmpeg/STT 或日志占满服务器。
@@ -127,6 +127,7 @@ SURREAL_DATABASE=open_notebook
 - 不使用 `.env.example` 中已失效的 `BASIC_AUTH_*` 作为保护手段；当前代码读取的是 `OPEN_NOTEBOOK_PASSWORD`。
 - 不在 Git、Shell history、日志或截图中暴露 secrets。
 - `/docs`、`/openapi.json` 是否公网开放需要显式决定；个人生产实例默认由反向代理限制。
+- Docling/Crawl4AI 等 opt-in 重型运行时通过 `OPEN_NOTEBOOK_ENABLE_DOCLING`、`OPEN_NOTEBOOK_ENABLE_CRAWL4AI`、`CRAWL4AI_API_URL` 按需启用；首次启动会联网安装并缓存到 `/app/data`。不需要文档 OCR 或 JS 渲染抓取时保持关闭，镜像更小、启动更快（[ADR-007](../decisions/ADR-007-optin-runtimes.md)）；离线/气隙环境无法完成首次安装，应保持关闭并在 `GET /api/capabilities` 中确认其不可用。
 
 ## 实施步骤
 
@@ -178,7 +179,7 @@ SURREAL_DATABASE=open_notebook
 
 ## 容量建议
 
-普通文本/PDF、调用云模型的个人实例可以从 `2 vCPU / 4 GB RAM / 40 GB SSD` 起步；大量本地视频转写建议至少 `4 vCPU / 8 GB RAM`，磁盘按视频临时文件留余量。具体规格以真实文件和任务耗时压测为准。
+普通文本/PDF、调用云模型的个人实例可以从 `2 vCPU / 4 GB RAM / 40 GB SSD` 起步；大量本地视频转写建议至少 `4 vCPU / 8 GB RAM`，磁盘按视频临时文件留余量。启用 Docling 会额外占用多百 MB 到数 GB 的 ML 栈与模型缓存，Crawl4AI 会捆绑一个 Chromium 浏览器，应在 `/app/data` 磁盘与内存预算中预留；具体规格以真实文件和任务耗时压测为准。
 
 如果同机运行 Ollama、Speaches 或大型 Whisper 模型，AI 推理会成为主要资源消耗，应单独评估 GPU、显存与模型大小，不能沿用 Web 应用规格。
 
