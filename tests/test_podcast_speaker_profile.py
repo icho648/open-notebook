@@ -659,6 +659,7 @@ class TestSelectedProfileIsolation:
         speaker_config = configure_calls["speakers_config"]["profiles"]
         assert set(speaker_config) == {"Tech Experts"}
         assert speaker_config["Tech Experts"]["speakers"][0]["voice_id"] == "v1"
+        assert create_podcast_mock.await_args is not None
         call_kwargs = create_podcast_mock.await_args.kwargs
         assert "episode_profile" not in call_kwargs
         assert call_kwargs["speaker_config"] == "Tech Experts"
