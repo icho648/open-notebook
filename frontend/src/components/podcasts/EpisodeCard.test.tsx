@@ -73,6 +73,19 @@ describe('EpisodeCard model details', () => {
     expect(screen.queryByLabelText('common.progress')).not.toBeInTheDocument()
   })
 
+  it('renders the queued badge without crashing', () => {
+    // surreal-commands reports `queued` for placeholder episodes while the
+    // worker is busy or offline; the badge metadata must cover it.
+    render(
+      <EpisodeCard
+        episode={makeEpisode({ job_status: 'queued' })}
+        onDelete={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('podcasts.pendingLabel')).toBeInTheDocument()
+  })
+
   it('renders API-resolved model display fields for new episodes', () => {
     renderAndOpenDetails(
       makeEpisode({

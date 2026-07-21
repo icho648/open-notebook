@@ -1,6 +1,7 @@
 export type EpisodeStatus =
   | 'running'
   | 'processing'
+  | 'queued'
   | 'completed'
   | 'failed'
   | 'error'
@@ -159,6 +160,7 @@ export type EpisodeStatusGroups = Record<EpisodeStatusGroup, PodcastEpisode[]>
 export const ACTIVE_EPISODE_STATUSES: EpisodeStatus[] = [
   'running',
   'processing',
+  'queued',
   'pending',
   'submitted',
 ]

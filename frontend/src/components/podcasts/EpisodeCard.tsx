@@ -77,6 +77,10 @@ const getSTATUS_META = (t: TFunction): Record<
     label: t('podcasts.pendingLabel'),
     className: 'bg-sky-100 text-sky-800 border-sky-200',
   },
+  queued: {
+    label: t('podcasts.pendingLabel'),
+    className: 'bg-sky-100 text-sky-800 border-sky-200',
+  },
   unknown: {
     label: t('common.unknown'),
     className: 'bg-muted text-muted-foreground border-transparent',
@@ -226,6 +230,7 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
   const isFailed = FAILED_EPISODE_STATUSES.includes(episode.job_status as EpisodeStatus)
   const isActive = episode.job_status === 'running'
     || episode.job_status === 'processing'
+    || episode.job_status === 'queued'
     || episode.job_status === 'pending'
     || episode.job_status === 'submitted'
   const progressPercent = Math.min(100, Math.max(0, episode.progress?.percentage ?? 0))
