@@ -573,6 +573,7 @@ SupportedProvider = Literal[
     "ollama",
     "azure",
     "vertex",
+    "volcengine_agent_plan",
     "openai_compatible",
 ]
 

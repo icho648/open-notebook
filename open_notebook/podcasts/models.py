@@ -16,18 +16,10 @@ async def _resolve_model_config(
     Used by resolve_outline_config, resolve_transcript_config, resolve_tts_config,
     and per-speaker TTS overrides. Optionally passes through a max_tokens override.
     """
-    from open_notebook.ai.models import Model
+    from open_notebook.ai.models import Model, resolve_model_config
 
     model = await Model.get(model_id)
-    config: dict = {}
-    if model.credential:
-        credential = await model.get_credential_obj()
-        if credential:
-            config = credential.to_esperanto_config()
-    if not config:
-        from open_notebook.ai.key_provider import provision_provider_keys
-
-        await provision_provider_keys(model.provider)
+    config = await resolve_model_config(model)
     if max_tokens is not None:
         config = {**config, "max_tokens": max_tokens}
     return (model.provider, model.name, config)

@@ -18,6 +18,7 @@ import { Plus, Loader2, AlertCircle } from 'lucide-react'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import { useDiscoverModels, useRegisterModels } from '@/lib/hooks/use-credentials'
 import { Credential, DiscoveredModel } from '@/lib/api/credentials'
+import { buildDiscoveredModelRegistrations } from '@/lib/model-registration'
 import { useProviders } from '@/lib/hooks/use-providers'
 import { getTypeIcon, getTypeLabel } from '@/lib/providers'
 
@@ -105,13 +106,11 @@ export function DiscoverModelsDialog({
   }, [discoveredModels, searchQuery])
 
   const handleRegister = () => {
-    const selected = discoveredModels
-      .filter(m => selectedModels.has(m.name))
-      .map(m => ({
-        name: m.name,
-        provider: m.provider,
-        model_type: selectedType,
-      }))
+    const selected = buildDiscoveredModelRegistrations(
+      discoveredModels,
+      selectedModels,
+      selectedType,
+    )
     if (customModelSelected && showCustomOption) {
       selected.push({
         name: searchQuery.trim(),
@@ -231,9 +230,15 @@ export function DiscoverModelsDialog({
                     onChange={() => toggleModel(model.name)}
                     className="rounded"
                   />
-                  <span className="truncate">{model.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{model.name}</span>
                   {model.description && model.description !== model.name && (
                     <span className="text-xs text-muted-foreground truncate">({model.description})</span>
+                  )}
+                  {model.model_type && (
+                    <span className="ml-auto flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                      {getTypeIcon(model.model_type)}
+                      {getTypeLabel(model.model_type)}
+                    </span>
                   )}
                 </label>
               ))}

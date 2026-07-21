@@ -10,6 +10,15 @@ from esperanto import (
 from loguru import logger
 from surrealdb import RecordID
 
+from open_notebook.ai.volcengine_agent_plan import (
+    PROVIDER as VOLCENGINE_AGENT_PLAN_PROVIDER,
+)
+from open_notebook.ai.volcengine_agent_plan import (
+    config_for_modality as volcengine_config_for_modality,
+)
+from open_notebook.ai.volcengine_agent_plan import (
+    resolve_config as resolve_volcengine_config,
+)
 from open_notebook.database.repository import ensure_record_id, repo_query
 from open_notebook.domain.base import ObjectModel, RecordModel
 from open_notebook.exceptions import ConfigurationError
@@ -45,7 +54,15 @@ async def _revalidate_config_urls(config: dict, provider: str) -> None:
         value = config.get(key)
         if value:
             try:
-                await validate_url(value, provider)
+                schemes = (
+                    ("ws", "wss")
+                    if (
+                        provider == VOLCENGINE_AGENT_PLAN_PROVIDER
+                        and key == "endpoint_stt"
+                    )
+                    else ("http", "https")
+                )
+                await validate_url(value, provider, allowed_schemes=schemes)
             except ValueError as e:
                 raise ConfigurationError(str(e)) from e
 
@@ -190,33 +207,12 @@ class ModelManager:
         ]:
             raise ConfigurationError(f"Invalid model type: {model.type}")
 
-        # Build config from credential if linked, otherwise fall back to env vars
-        config: dict = {}
-        if model.credential:
-            credential = await model.get_credential_obj()
-            if credential:
-                config = credential.to_esperanto_config()
-                await _revalidate_config_urls(config, model.provider)
-                logger.debug(
-                    f"Using credential '{credential.name}' for model {model.name}"
-                )
-            else:
-                logger.warning(
-                    f"Model {model.id} has credential {model.credential} but it could not be loaded. "
-                    f"Falling back to env vars."
-                )
-                # Fall back to env var provisioning
-                from open_notebook.ai.key_provider import provision_provider_keys
-
-                await provision_provider_keys(model.provider)
-        else:
-            # No credential linked - use env var fallback
-            from open_notebook.ai.key_provider import provision_provider_keys
-
-            await provision_provider_keys(model.provider)
+        config = await resolve_model_config(model)
 
         # Merge any additional kwargs (e.g. temperature)
         config.update(kwargs)
+        if model.provider == VOLCENGINE_AGENT_PLAN_PROVIDER:
+            config = volcengine_config_for_modality(config, model.type)
 
         # Normalize provider name: DB stores underscores but Esperanto expects hyphens
         provider = model.provider.replace("_", "-")
@@ -339,3 +335,49 @@ class ModelManager:
 
 
 model_manager = ModelManager()
+
+
+async def resolve_model_config(model: Model) -> dict:
+    """Resolve one model's credential without cross-credential leakage.
+
+    Agent Plan is deliberately request-scoped: an explicitly linked credential
+    is authoritative (including a missing key), while an unlinked model may
+    use only deployment-level environment variables. Other providers retain
+    the existing provisioning behavior.
+    """
+
+    config: dict = {}
+    if model.credential:
+        credential = await model.get_credential_obj()
+        if not credential:
+            if model.provider == VOLCENGINE_AGENT_PLAN_PROVIDER:
+                raise ConfigurationError(
+                    f"Credential {model.credential} linked to model "
+                    f"{model.id} was not found"
+                )
+            logger.warning(
+                "Credential '{}' linked to model {} was not found; "
+                "falling back to provider environment",
+                model.credential,
+                model.id,
+            )
+            from open_notebook.ai.key_provider import provision_provider_keys
+
+            await provision_provider_keys(model.provider)
+            return config
+        config = credential.to_esperanto_config()
+        if model.provider == VOLCENGINE_AGENT_PLAN_PROVIDER:
+            config = resolve_volcengine_config(config, allow_env=False)
+        await _revalidate_config_urls(config, model.provider)
+        logger.debug(f"Using credential '{credential.name}' for model {model.name}")
+        return config
+
+    if model.provider == VOLCENGINE_AGENT_PLAN_PROVIDER:
+        config = resolve_volcengine_config(allow_env=True)
+        await _revalidate_config_urls(config, model.provider)
+        return config
+
+    from open_notebook.ai.key_provider import provision_provider_keys
+
+    await provision_provider_keys(model.provider)
+    return config

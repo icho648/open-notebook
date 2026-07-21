@@ -1,6 +1,7 @@
 import operator
 import os
-from typing import Any, Dict, List, Optional
+from contextlib import nullcontext
+from typing import Any, ContextManager, Dict, List, Optional
 
 from content_core import ContentCoreConfig, extract_content
 from content_core.common import ExtractionOutput
@@ -10,7 +11,13 @@ from langgraph.types import Send
 from loguru import logger
 from typing_extensions import Annotated, TypedDict
 
-from open_notebook.ai.models import Model, ModelManager
+from open_notebook.ai.models import Model, ModelManager, resolve_model_config
+from open_notebook.ai.volcengine_agent_plan import (
+    PROVIDER as VOLCENGINE_AGENT_PLAN_PROVIDER,
+)
+from open_notebook.ai.volcengine_agent_plan import (
+    request_config as volcengine_request_config,
+)
 from open_notebook.domain.content_settings import ContentSettings
 from open_notebook.domain.notebook import Asset, Source
 from open_notebook.domain.transformation import Transformation
@@ -80,6 +87,8 @@ async def content_process(state: SourceState) -> dict:
             f"Failed to load content settings, using defaults: {e}"
         )
 
+    stt_request_scope: ContextManager[None] = nullcontext()
+    stt_model: Optional[Model] = None
     try:
         model_manager = ModelManager()
         defaults = await model_manager.get_defaults()
@@ -91,18 +100,24 @@ async def content_process(state: SourceState) -> dict:
                 logger.debug(
                     f"Using speech-to-text model: {stt_model.provider}/{stt_model.name}"
                 )
+                if stt_model.provider == VOLCENGINE_AGENT_PLAN_PROVIDER:
+                    stt_config = await resolve_model_config(stt_model)
+                    stt_request_scope = volcengine_request_config(stt_config)
     except Exception as e:
+        if stt_model and stt_model.provider == VOLCENGINE_AGENT_PLAN_PROVIDER:
+            raise
         logger.warning(f"Failed to retrieve speech-to-text model configuration: {e}")
         # Continue without custom audio model (content-core will use its default)
 
     config = ContentCoreConfig(**config_kwargs) if config_kwargs else None
 
-    processed = await extract_content(
-        url=content_state.get("url"),
-        file_path=content_state.get("file_path"),
-        content=content_state.get("content"),
-        config=config,
-    )
+    with stt_request_scope:
+        processed = await extract_content(
+            url=content_state.get("url"),
+            file_path=content_state.get("file_path"),
+            content=content_state.get("content"),
+            config=config,
+        )
 
     # content-core signals a soft extraction failure (e.g. an unreachable or
     # invalid URL, via the bs4 fallback) by returning title="Error" and content

@@ -154,6 +154,12 @@ MINIMAX_MODEL_TYPES = {
     "language": ["minimax", "abab"],
 }
 
+VOLCENGINE_AGENT_PLAN_MODEL_TYPES = {
+    "embedding": ["doubao-embedding-vision"],
+    "speech_to_text": ["doubao-seed-asr-2.0"],
+    "text_to_speech": ["doubao-seed-tts-2.0"],
+}
+
 
 def classify_model_type(model_name: str, provider: str) -> str:
     """
@@ -176,6 +182,7 @@ def classify_model_type(model_name: str, provider: str) -> str:
         "deepgram": DEEPGRAM_MODEL_TYPES,
         "dashscope": DASHSCOPE_MODEL_TYPES,
         "minimax": MINIMAX_MODEL_TYPES,
+        "volcengine_agent_plan": VOLCENGINE_AGENT_PLAN_MODEL_TYPES,
     }
 
     mapping = type_mappings.get(provider, {})
@@ -591,6 +598,27 @@ async def discover_openai_compatible_models() -> List[DiscoveredModel]:
     return models
 
 
+async def discover_volcengine_agent_plan_models() -> List[DiscoveredModel]:
+    """Discover Agent Plan models from deployment-level configuration."""
+
+    from open_notebook.ai.volcengine_agent_plan import discover_models
+
+    try:
+        models = await discover_models(allow_env=True)
+    except ValueError as e:
+        logger.warning(f"Failed to discover Volcengine Agent Plan models: {e}")
+        return []
+    return [
+        DiscoveredModel(
+            name=item["name"],
+            provider=item["provider"],
+            model_type=item["model_type"],
+            description=item.get("description"),
+        )
+        for item in models
+    ]
+
+
 # =============================================================================
 # Main Discovery Functions
 # =============================================================================
@@ -614,6 +642,7 @@ PROVIDER_DISCOVERY_FUNCTIONS = {
     "minimax": discover_minimax_models,
     "azure": None,  # Azure requires credential-based discovery (different auth)
     "vertex": None,  # Vertex requires credential-based discovery (service account)
+    "volcengine_agent_plan": discover_volcengine_agent_plan_models,
 }
 
 

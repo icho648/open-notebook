@@ -11,6 +11,7 @@ of the DNS-rebinding TOCTOU window left by validating only once, at save time.
 import asyncio
 import ipaddress
 import socket
+from typing import Collection
 from urllib.parse import urlparse
 
 # AWS's IMDSv6 metadata endpoint. Unlike the IPv4 metadata address
@@ -19,7 +20,11 @@ from urllib.parse import urlparse
 _AWS_IMDS_V6_ADDRESS = ipaddress.ip_address("fd00:ec2::254")
 
 
-async def validate_url(url: str, provider: str) -> None:
+async def validate_url(
+    url: str,
+    provider: str,
+    allowed_schemes: Collection[str] = ("http", "https"),
+) -> None:
     """
     Validate URL format for API endpoints.
 
@@ -28,7 +33,7 @@ async def validate_url(url: str, provider: str) -> None:
     - Localhost for local services (Ollama, LM Studio, etc.)
 
     We only block:
-    - Invalid schemes (must be http or https)
+    - Invalid schemes (HTTP(S) by default; callers may explicitly allow WS(S))
     - Malformed URLs
     - Link-local addresses (169.254.x.x) - used for cloud metadata endpoints
     - AWS's IPv6 metadata address (fd00:ec2::254)
@@ -37,6 +42,7 @@ async def validate_url(url: str, provider: str) -> None:
     Args:
         url: The URL to validate
         provider: The provider name (for logging/context)
+        allowed_schemes: Schemes accepted for this specific URL field.
 
     Raises:
         ValueError: If the URL is invalid
@@ -47,10 +53,11 @@ async def validate_url(url: str, provider: str) -> None:
     try:
         parsed = urlparse(url.strip())
 
-        # Validate scheme - only http/https allowed
-        if parsed.scheme not in ("http", "https"):
+        normalized_schemes = tuple(scheme.lower() for scheme in allowed_schemes)
+        if parsed.scheme.lower() not in normalized_schemes:
+            readable = " or ".join(normalized_schemes)
             raise ValueError(
-                f"Invalid URL scheme: '{parsed.scheme}'. Only http and https are allowed."
+                f"Invalid URL scheme: '{parsed.scheme}'. Only {readable} are allowed."
             )
 
         # Extract hostname

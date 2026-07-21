@@ -4,6 +4,8 @@ export interface CredentialFormValues {
   name: string
   apiKey: string
   baseUrl: string
+  endpointTts: string
+  endpointStt: string
   modalities: string[]
   project: string
   location: string
@@ -28,6 +30,12 @@ export function buildCredentialUpdatePayload(
   if (values.name !== credential.name) data.name = values.name
   if (values.apiKey.trim()) data.api_key = values.apiKey.trim()
   if (values.baseUrl !== (credential.base_url || '')) data.base_url = values.baseUrl || null
+  if (values.endpointTts !== (credential.endpoint_tts || '')) {
+    data.endpoint_tts = values.endpointTts || null
+  }
+  if (values.endpointStt !== (credential.endpoint_stt || '')) {
+    data.endpoint_stt = values.endpointStt || null
+  }
   if (JSON.stringify(values.modalities) !== JSON.stringify(credential.modalities)) {
     data.modalities = values.modalities
   }

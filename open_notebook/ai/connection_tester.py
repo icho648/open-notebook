@@ -225,6 +225,7 @@ DEFAULT_TEST_VOICES = {
     "openai_compatible": "alloy",
     "deepgram": "aura-2-thalia-en",
     "xai": "eve",
+    "volcengine_agent_plan": "zh_female_vv_uranus_bigtts",
 }
 
 
@@ -447,8 +448,8 @@ async def test_individual_model(model) -> Tuple[bool, str]:
             audio = await esp_model.agenerate_speech(
                 text="Hello from Open Notebook", voice=voice
             )
-            if audio and hasattr(audio, "content"):
-                size = len(audio.content)
+            if audio and audio.audio_data:
+                size = len(audio.audio_data)
                 return True, f"Audio generated: {size} bytes"
             return True, "Speech generation successful"
 

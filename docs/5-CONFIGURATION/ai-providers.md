@@ -452,6 +452,29 @@ See [OpenAI-Compatible Setup](openai-compatible.md) for detailed instructions.
 
 ---
 
+## Volcengine Ark Agent Plan
+
+One Agent Plan credential can serve language, embedding, text-to-speech, and
+speech-to-text models.
+
+1. Open **Settings → API Keys** and add **火山方舟 Agent Plan**.
+2. Enter the Agent Plan API key (`ark-...`).
+3. Leave Base URL, TTS endpoint, and STT endpoint empty to use the official
+   Agent Plan defaults. Only fill them when your deployment requires an
+   explicit override.
+4. Discover models, then register the language/embedding models you need and
+   the stable `doubao-seed-tts-2.0` / `doubao-seed-asr-2.0` speech candidates.
+5. Select the registered models in the default-model or podcast profile
+   settings.
+
+Language and embedding calls use the Agent Plan OpenAI-compatible endpoint.
+Speech calls use the provider's dedicated HTTP TTS and WebSocket STT
+protocols, so do not substitute ordinary Ark or OpenAI-compatible speech
+URLs. See the official [Agent Plan speech integration
+guide](https://www.volcengine.com/docs/82379/2516286?lang=zh).
+
+---
+
 ## Enterprise
 
 ### Azure OpenAI

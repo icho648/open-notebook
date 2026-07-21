@@ -44,11 +44,15 @@ export function CredentialFormDialog({
   const isVertex = provider === 'vertex'
   const isOllama = provider === 'ollama'
   const isOpenAICompatible = provider === 'openai_compatible'
-  const requiresApiKey = !isVertex && !isOllama && !isOpenAICompatible
+  const isVolcengineAgentPlan = provider === 'volcengine_agent_plan'
+  const requiresApiKey =
+    !isVertex && !isOllama && !isOpenAICompatible && !isVolcengineAgentPlan
 
   const [name, setName] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
+  const [endpointTts, setEndpointTts] = useState('')
+  const [endpointStt, setEndpointStt] = useState('')
   const [showApiKey, setShowApiKey] = useState(false)
   const [project, setProject] = useState('')
   const [location, setLocation] = useState('')
@@ -61,6 +65,8 @@ export function CredentialFormDialog({
     if (credential) {
       setName(credential.name || '')
       setBaseUrl(credential.base_url || '')
+      setEndpointTts(credential.endpoint_tts || '')
+      setEndpointStt(credential.endpoint_stt || '')
       setApiKey('')
       setProject(credential.project || '')
       setLocation(credential.location || '')
@@ -70,6 +76,8 @@ export function CredentialFormDialog({
     } else {
       setName('')
       setBaseUrl('')
+      setEndpointTts('')
+      setEndpointStt('')
       setApiKey('')
       setProject('')
       setLocation('')
@@ -91,7 +99,7 @@ export function CredentialFormDialog({
 
     if (isEditing && credential) {
       const data = buildCredentialUpdatePayload(credential, {
-        name, apiKey, baseUrl, modalities, project, location,
+        name, apiKey, baseUrl, endpointTts, endpointStt, modalities, project, location,
         credentialsPath, numCtx, isVertex, isOllama,
       })
       updateCredential.mutate({ credentialId: credential.id, data }, { onSuccess })
@@ -102,6 +110,8 @@ export function CredentialFormDialog({
         modalities,
         api_key: apiKey.trim() || undefined,
         base_url: baseUrl || undefined,
+        endpoint_tts: endpointTts || undefined,
+        endpoint_stt: endpointStt || undefined,
       }
       if (isVertex) {
         data.project = project.trim() || undefined
@@ -125,7 +135,7 @@ export function CredentialFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
             {isEditing
@@ -202,7 +212,7 @@ export function CredentialFormDialog({
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm pr-10"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={isEditing ? '••••••••••••' : 'sk-...'}
+                  placeholder={isEditing ? '••••••••••••' : isVolcengineAgentPlan ? 'ark-...' : 'sk-...'}
                   disabled={isSubmitting}
                   autoComplete="off"
                 />
@@ -234,11 +244,52 @@ export function CredentialFormDialog({
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder={isOllama ? 'http://localhost:11434' : 'https://api.example.com/v1'}
+                placeholder={
+                  isOllama
+                    ? 'http://localhost:11434'
+                    : isVolcengineAgentPlan
+                      ? 'https://ark.cn-beijing.volces.com/api/plan/v3'
+                      : 'https://api.example.com/v1'
+                }
                 disabled={isSubmitting}
               />
               <p className="text-xs text-muted-foreground">{t('apiKeys.baseUrlOverrideHint')}</p>
             </div>
+          )}
+
+          {isVolcengineAgentPlan && (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="tts-endpoint" className="text-muted-foreground">
+                  {t('apiKeys.ttsEndpoint')}
+                </Label>
+                <input
+                  id="tts-endpoint"
+                  type="url"
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={endpointTts}
+                  onChange={(e) => setEndpointTts(e.target.value)}
+                  placeholder="https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional"
+                  disabled={isSubmitting}
+                />
+                <p className="text-xs text-muted-foreground">{t('apiKeys.endpointOverrideHint')}</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="stt-endpoint" className="text-muted-foreground">
+                  {t('apiKeys.sttEndpoint')}
+                </Label>
+                <input
+                  id="stt-endpoint"
+                  type="url"
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={endpointStt}
+                  onChange={(e) => setEndpointStt(e.target.value)}
+                  placeholder="wss://openspeech.bytedance.com/api/v3/plan/sauc/bigmodel_nostream"
+                  disabled={isSubmitting}
+                />
+                <p className="text-xs text-muted-foreground">{t('apiKeys.endpointOverrideHint')}</p>
+              </div>
+            </>
           )}
 
           {/* num_ctx (Ollama only) */}

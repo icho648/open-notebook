@@ -37,6 +37,24 @@ class TestUrlValidation:
         await validate_url("http://example.com", "openai")
         # Should not raise
 
+    async def test_websocket_schemes_require_explicit_field_policy(self):
+        await validate_url(
+            "wss://speech.example.com/stt",
+            "volcengine_agent_plan",
+            allowed_schemes=("ws", "wss"),
+        )
+        await validate_url(
+            "ws://localhost:8000/stt",
+            "volcengine_agent_plan",
+            allowed_schemes=("ws", "wss"),
+        )
+        with pytest.raises(ValueError, match="Invalid URL scheme"):
+            await validate_url(
+                "https://speech.example.com/stt",
+                "volcengine_agent_plan",
+                allowed_schemes=("ws", "wss"),
+            )
+
     async def test_invalid_scheme(self):
         """URLs with invalid schemes should be rejected."""
         with pytest.raises(ValueError, match="Invalid URL scheme"):

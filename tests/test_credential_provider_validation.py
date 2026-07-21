@@ -37,6 +37,7 @@ KNOWN_GOOD_PROVIDERS = [
     "ollama",
     "azure",
     "vertex",
+    "volcengine_agent_plan",
     "openai_compatible",
 ]
 

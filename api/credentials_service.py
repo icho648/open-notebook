@@ -144,6 +144,17 @@ def create_credential_from_env(provider: str) -> Credential:
             api_key=SecretStr(api_key) if api_key else None,
             base_url=os.environ.get("OPENAI_COMPATIBLE_BASE_URL"),
         )
+    elif provider == "volcengine_agent_plan":
+        api_key = os.environ.get("VOLCENGINE_AGENT_PLAN_API_KEY")
+        return Credential(
+            name=name,
+            provider=provider,
+            modalities=modalities,
+            api_key=SecretStr(api_key) if api_key else None,
+            base_url=os.environ.get("VOLCENGINE_AGENT_PLAN_BASE_URL"),
+            endpoint_tts=os.environ.get("VOLCENGINE_AGENT_PLAN_TTS_ENDPOINT"),
+            endpoint_stt=os.environ.get("VOLCENGINE_AGENT_PLAN_STT_ENDPOINT"),
+        )
     elif provider == "google":
         # Support both GOOGLE_API_KEY and GEMINI_API_KEY (fallback)
         api_key = os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")
@@ -263,6 +274,52 @@ async def test_credential(credential_id: str) -> dict:
             )
             return {"provider": provider, "success": success, "message": message}
 
+        if provider == "volcengine_agent_plan":
+            from open_notebook.ai.volcengine_agent_plan import (
+                EMBEDDING_MODEL,
+                VolcengineAgentPlanEmbeddingModel,
+                resolve_config,
+            )
+
+            try:
+                resolved = resolve_config(config, allow_env=False)
+            except Exception:
+                return {
+                    "provider": provider,
+                    "success": False,
+                    "message": "No Agent Plan API key configured",
+                }
+            embedding = None
+            try:
+                await validate_url(resolved["base_url"], provider)
+                embedding = VolcengineAgentPlanEmbeddingModel(
+                    model_name=EMBEDDING_MODEL,
+                    config=resolved,
+                )
+                result = await embedding.aembed(["Open Notebook connection test"])
+                if result and result[0]:
+                    return {
+                        "provider": provider,
+                        "success": True,
+                        "message": f"Embedding dimensions: {len(result[0])}",
+                    }
+                return {
+                    "provider": provider,
+                    "success": False,
+                    "message": "Agent Plan embedding returned an empty response",
+                }
+            except Exception as exc:
+                success, message = classify_provider_test_error(str(exc))
+                return {
+                    "provider": provider,
+                    "success": success,
+                    "message": message,
+                }
+            finally:
+                if embedding is not None:
+                    await embedding.async_client.aclose()
+                    embedding.client.close()
+
         # Standard provider: use Esperanto to create and test
         from esperanto.factory import AIFactory
 
@@ -362,6 +419,11 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
             "aura-2-atlas-en",
         ],
     }
+
+    if provider == "volcengine_agent_plan":
+        from open_notebook.ai.volcengine_agent_plan import discover_models
+
+        return await discover_models(config, allow_env=False)
 
     if provider in STATIC_MODELS:
         if not api_key and provider != "ollama":

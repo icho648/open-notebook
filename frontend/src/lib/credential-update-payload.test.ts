@@ -22,6 +22,8 @@ const values = (overrides: Partial<CredentialFormValues>): CredentialFormValues 
   name: credential.name,
   apiKey: '',
   baseUrl: credential.base_url || '',
+  endpointTts: credential.endpoint_tts || '',
+  endpointStt: credential.endpoint_stt || '',
   modalities: credential.modalities,
   project: credential.project || '',
   location: credential.location || '',
@@ -49,6 +51,20 @@ describe('buildCredentialUpdatePayload', () => {
   it('omits base_url entirely when unchanged', () => {
     const payload = buildCredentialUpdatePayload(credential, values({}))
     expect(payload).not.toHaveProperty('base_url')
+  })
+
+  it('sends explicit null when Agent Plan speech endpoints are emptied', () => {
+    const agentCredential = {
+      ...credential,
+      endpoint_tts: 'https://speech.example.com/tts',
+      endpoint_stt: 'wss://speech.example.com/stt',
+    }
+    const payload = buildCredentialUpdatePayload(
+      agentCredential,
+      values({ endpointTts: '', endpointStt: '' }),
+    )
+    expect(payload.endpoint_tts).toBeNull()
+    expect(payload.endpoint_stt).toBeNull()
   })
 
   it('sends explicit null for emptied Vertex fields', () => {

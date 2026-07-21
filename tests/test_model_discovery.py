@@ -75,6 +75,7 @@ class TestOpenAICompatTable:
             "minimax",
             "azure",
             "vertex",
+            "volcengine_agent_plan",
         }
         # Azure/Vertex intentionally have no env-based discovery
         assert PROVIDER_DISCOVERY_FUNCTIONS["azure"] is None

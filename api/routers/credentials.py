@@ -164,14 +164,26 @@ async def create_credential(request: CreateCredentialRequest):
     except ValueError as e:
         raise _handle_value_error(e)
 
-    # Validate all URL fields
-    for url_field in [
-        request.base_url, request.endpoint, request.endpoint_llm,
-        request.endpoint_embedding, request.endpoint_stt, request.endpoint_tts,
-    ]:
+    # Validate all URL fields using the protocol accepted by that field.
+    stt_schemes = (
+        ("ws", "wss")
+        if request.provider == "volcengine_agent_plan"
+        else ("http", "https")
+    )
+    url_fields = [
+        (request.base_url, ("http", "https")),
+        (request.endpoint, ("http", "https")),
+        (request.endpoint_llm, ("http", "https")),
+        (request.endpoint_embedding, ("http", "https")),
+        (request.endpoint_stt, stt_schemes),
+        (request.endpoint_tts, ("http", "https")),
+    ]
+    for url_field, schemes in url_fields:
         if url_field:
             try:
-                await validate_url(url_field, request.provider)
+                await validate_url(
+                    url_field, request.provider, allowed_schemes=schemes
+                )
             except ValueError as e:
                 raise _handle_value_error(e)
 
@@ -229,20 +241,35 @@ async def update_credential(credential_id: str, request: UpdateCredentialRequest
     except ValueError as e:
         raise _handle_value_error(e)
 
-    # Validate all URL fields being updated
-    for url_field in [
-        request.base_url, request.endpoint, request.endpoint_llm,
-        request.endpoint_embedding, request.endpoint_stt, request.endpoint_tts,
-    ]:
+    try:
+        cred = await Credential.get(credential_id)
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail="Credential not found")
+
+    # Validate all URL fields being updated.
+    stt_schemes = (
+        ("ws", "wss")
+        if cred.provider == "volcengine_agent_plan"
+        else ("http", "https")
+    )
+    url_fields = [
+        (request.base_url, ("http", "https")),
+        (request.endpoint, ("http", "https")),
+        (request.endpoint_llm, ("http", "https")),
+        (request.endpoint_embedding, ("http", "https")),
+        (request.endpoint_stt, stt_schemes),
+        (request.endpoint_tts, ("http", "https")),
+    ]
+    for url_field, schemes in url_fields:
         if url_field:
             try:
-                await validate_url(url_field, "update")
+                await validate_url(
+                    url_field, "update", allowed_schemes=schemes
+                )
             except ValueError as e:
                 raise _handle_value_error(e)
 
     try:
-        cred = await Credential.get(credential_id)
-
         # Partial-update semantics keyed on field PRESENCE, not value:
         # a field absent from the payload is left untouched, while an explicit
         # null (or "") clears it. `is not None` checks would silently ignore
@@ -424,6 +451,7 @@ async def discover_models_for_credential(credential_id: str):
                 DiscoveredModelResponse(
                     name=d["name"],
                     provider=d["provider"],
+                    model_type=d.get("model_type"),
                     description=d.get("description"),
                 )
                 for d in discovered
@@ -434,6 +462,8 @@ async def discover_models_for_credential(credential_id: str):
         raise
     except OpenNotebookError:
         raise
+    except ValueError as e:
+        raise _handle_value_error(e, status_code=502)
     except Exception as e:
         logger.error(f"Error discovering models for credential {credential_id}: {e}")
         raise HTTPException(status_code=500, detail="Failed to discover models")

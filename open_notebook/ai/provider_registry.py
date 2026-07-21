@@ -220,6 +220,20 @@ _PROVIDER_SPECS: Tuple[ProviderSpec, ...] = (
             docs_url="https://cloud.google.com/vertex-ai/docs/start/cloud-environment",
         ),
         ProviderSpec(
+            name="volcengine_agent_plan",
+            display_name="火山方舟 Agent Plan",
+            modalities=_ALL_MODALITIES,
+            required_env=("VOLCENGINE_AGENT_PLAN_API_KEY",),
+            optional_env=(
+                "VOLCENGINE_AGENT_PLAN_BASE_URL",
+                "VOLCENGINE_AGENT_PLAN_TTS_ENDPOINT",
+                "VOLCENGINE_AGENT_PLAN_STT_ENDPOINT",
+            ),
+            test_model="doubao-embedding-vision",
+            test_model_type="embedding",
+            docs_url="https://www.volcengine.com/docs/82379/2516286?lang=zh",
+        ),
+        ProviderSpec(
             name="openai_compatible",
             display_name="OpenAI Compatible",
             modalities=_ALL_MODALITIES,
