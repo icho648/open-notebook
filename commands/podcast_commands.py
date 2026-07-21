@@ -428,17 +428,33 @@ async def generate_podcast_command(
                     "creating a replacement"
                 )
 
+        # Refresh the snapshot fields even when reusing a placeholder: while
+        # the job waits, the user may have edited the episode or speaker
+        # profile (or re-typed the briefing suffix). We just resolved the
+        # freshest versions above, so write them back before saving so the
+        # completed episode - and any later retry - reflects what actually
+        # generated the audio.
+        episode_episode_profile = full_model_dump(episode_profile.model_dump())
+        episode_speaker_profile = full_model_dump(speaker_profile.model_dump())
+        episode_briefing = briefing
+        episode_content = input_data.content
+
         if episode is None:
             episode = PodcastEpisode(
                 name=input_data.episode_name,
-                episode_profile=full_model_dump(episode_profile.model_dump()),
-                speaker_profile=full_model_dump(speaker_profile.model_dump()),
-                briefing=briefing,
-                content=input_data.content,
+                episode_profile=episode_episode_profile,
+                speaker_profile=episode_speaker_profile,
+                briefing=episode_briefing,
+                content=episode_content,
                 audio_file=None,
                 transcript=None,
                 outline=None,
             )
+        else:
+            episode.episode_profile = episode_episode_profile
+            episode.speaker_profile = episode_speaker_profile
+            episode.briefing = episode_briefing
+            episode.content = episode_content
 
         if input_data.execution_context:
             episode.command = ensure_record_id(input_data.execution_context.command_id)
