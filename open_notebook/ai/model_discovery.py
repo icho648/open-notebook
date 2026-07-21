@@ -599,9 +599,24 @@ async def discover_openai_compatible_models() -> List[DiscoveredModel]:
 
 
 async def discover_volcengine_agent_plan_models() -> List[DiscoveredModel]:
-    """Discover Agent Plan models from deployment-level configuration."""
+    """Discover Agent Plan models from deployment-level configuration.
+
+    Returns an empty list when no deployment-level key is present. The
+    credential-scoped ``discover_models`` flow used by the API keys UI
+    still returns the four static candidates when a key is configured;
+    here we only want to surface models the deployment can actually use
+    so ``/models/sync`` does not auto-register unlinked rows that fail
+    at inference with "API key is not configured".
+    """
 
     from open_notebook.ai.volcengine_agent_plan import discover_models
+
+    if not os.environ.get("VOLCENGINE_AGENT_PLAN_API_KEY"):
+        logger.info(
+            "Skipping Agent Plan discovery: no deployment-level "
+            "VOLCENGINE_AGENT_PLAN_API_KEY configured."
+        )
+        return []
 
     try:
         models = await discover_models(allow_env=True)
