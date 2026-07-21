@@ -256,22 +256,18 @@ class PodcastEpisode(ObjectModel):
             return "unknown"
 
     async def get_job_detail(self) -> dict:
-        """Get status and error_message of the associated command"""
+        """Get status, error_message, and progress for the associated command."""
         if not self.command:
-            return {"status": None, "error_message": None}
+            return {"status": None, "error_message": None, "progress": None}
 
         try:
-            from surreal_commands import get_command_status
-
-            status = await get_command_status(str(self.command))
-            if not status:
-                return {"status": "unknown", "error_message": None}
-            return {
-                "status": status.status,
-                "error_message": getattr(status, "error_message", None),
-            }
+            details = await self.get_job_details_for_commands([self.command])
+            return details.get(
+                str(self.command),
+                {"status": "unknown", "error_message": None, "progress": None},
+            )
         except Exception:
-            return {"status": "unknown", "error_message": None}
+            return {"status": "unknown", "error_message": None, "progress": None}
 
     @classmethod
     async def get_job_details_for_commands(
@@ -310,6 +306,7 @@ class PodcastEpisode(ObjectModel):
             grouped[str(row.get("id"))] = {
                 "status": row.get("status", "unknown"),
                 "error_message": row.get("error_message"),
+                "progress": row.get("progress"),
             }
         return grouped
 

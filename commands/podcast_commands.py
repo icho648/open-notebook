@@ -1,13 +1,21 @@
+import json
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Awaitable, Callable, Optional
 
+from langchain_core.exceptions import OutputParserException
 from loguru import logger
 from surreal_commands import CommandInput, CommandOutput, command
 
+from open_notebook.ai.volcengine_agent_plan import (
+    FACTORY_PROVIDER as VOLCENGINE_AGENT_PLAN_FACTORY_PROVIDER,
+)
+from open_notebook.ai.volcengine_agent_plan import (
+    PROVIDER as VOLCENGINE_AGENT_PLAN_PROVIDER,
+)
 from open_notebook.config import PODCASTS_FOLDER
-from open_notebook.database.repository import ensure_record_id, repo_query
+from open_notebook.database.repository import ensure_record_id, repo_update
 from open_notebook.podcasts.audio_paths import to_relative_audio_path
 from open_notebook.podcasts.models import (
     EpisodeProfile,
@@ -18,10 +26,191 @@ from open_notebook.podcasts.models import (
 from open_notebook.utils.model_utils import full_model_dump
 
 try:
-    from podcast_creator import configure, create_podcast
+    from podcast_creator import configure
+    from podcast_creator.graph import graph as podcast_graph
+    from podcast_creator.language import resolve_language_name
+    from podcast_creator.speakers import load_speaker_config
+    from podcast_creator.state import PodcastState
 except ImportError as e:
     logger.error(f"Failed to import podcast_creator: {e}")
     raise ValueError("podcast_creator library not available")
+
+
+AGENT_PLAN_PODCAST_MAX_TOKENS = 12_000
+PODCAST_STRUCTURED_OUTPUT_MAX_ATTEMPTS = 3
+PodcastProgressCallback = Callable[[str, int], Awaitable[None]]
+
+# The bundled speaker profiles predate provider-linked models and use OpenAI
+# voice names. Keep those existing profiles usable when their TTS model is
+# switched to Agent Plan by translating only the known legacy aliases. Custom
+# voice IDs are left untouched.
+AGENT_PLAN_LEGACY_VOICE_ALIASES = {
+    "nova": "zh_female_vv_uranus_bigtts",
+    "alloy": "zh_male_dayi_saturn_bigtts",
+    "echo": "zh_male_ruyayichen_saturn_bigtts",
+    "shimmer": "zh_female_santongyongns_saturn_bigtts",
+    "ash": "zh_female_mizai_saturn_bigtts",
+}
+
+
+def _normalize_podcast_voice_id(provider: str, voice_id: str) -> str:
+    """Translate bundled OpenAI voice aliases for Agent Plan TTS only."""
+
+    if provider not in {
+        VOLCENGINE_AGENT_PLAN_PROVIDER,
+        VOLCENGINE_AGENT_PLAN_FACTORY_PROVIDER,
+    }:
+        return voice_id
+    return AGENT_PLAN_LEGACY_VOICE_ALIASES.get(voice_id, voice_id)
+
+
+async def _run_podcast_graph_with_progress(
+    *,
+    content: str,
+    briefing: str,
+    episode_name: str,
+    output_dir: Path,
+    speaker_config: str,
+    outline_provider: str,
+    outline_model: str,
+    transcript_provider: str,
+    transcript_model: str,
+    num_segments: int,
+    language: Optional[str],
+    outline_config: dict,
+    transcript_config: dict,
+    on_progress: PodcastProgressCallback,
+) -> dict:
+    """Run podcast-creator's graph while exposing completed workflow stages.
+
+    podcast-creator's high-level ``create_podcast`` call waits for the whole
+    graph and offers no progress callback. Streaming the same compiled graph
+    preserves its behavior while letting us persist stage boundaries.
+    """
+
+    output_dir.mkdir(exist_ok=True, parents=True)
+    state: dict = PodcastState(
+        content=content,
+        briefing=briefing,
+        num_segments=num_segments,
+        language=resolve_language_name(language) if language else None,
+        outline=None,
+        transcript=[],
+        audio_clips=[],
+        final_output_file_path=None,
+        output_dir=output_dir,
+        episode_name=episode_name,
+        speaker_profile=load_speaker_config(speaker_config),
+    )
+    config = {
+        "configurable": {
+            "outline_provider": outline_provider,
+            "outline_model": outline_model,
+            "transcript_provider": transcript_provider,
+            "transcript_model": transcript_model,
+            "outline_config": outline_config,
+            "transcript_config": transcript_config,
+        }
+    }
+    next_stage = {
+        "generate_outline": ("transcript", 25),
+        "generate_transcript": ("audio", 55),
+        "generate_all_audio": ("combining", 90),
+        "combine_audio": ("finalizing", 98),
+    }
+
+    current_stage = ("outline", 10)
+    await on_progress(*current_stage)
+    for attempt in range(1, PODCAST_STRUCTURED_OUTPUT_MAX_ATTEMPTS + 1):
+        try:
+            async for event in podcast_graph.astream(
+                state, config=config, stream_mode="updates"
+            ):
+                for node_name, update in event.items():
+                    if isinstance(update, dict):
+                        state.update(update)
+                    stage = next_stage.get(node_name)
+                    if stage:
+                        current_stage = stage
+                        await on_progress(*stage)
+            break
+        except OutputParserException as error:
+            if attempt == PODCAST_STRUCTURED_OUTPUT_MAX_ATTEMPTS:
+                raise RuntimeError(
+                    "Podcast language model returned invalid structured output "
+                    f"after {PODCAST_STRUCTURED_OUTPUT_MAX_ATTEMPTS} attempts"
+                ) from error
+
+            # podcast-creator classifies OutputParserException as a non-retryable
+            # ValueError, although malformed LLM JSON is transient. Retry only
+            # this provider-output failure at the graph boundary; programming
+            # and configuration ValueErrors still fail immediately.
+            logger.warning(
+                "Podcast language model returned invalid structured output; "
+                f"retrying graph ({attempt + 1}/"
+                f"{PODCAST_STRUCTURED_OUTPUT_MAX_ATTEMPTS})"
+            )
+            state["transcript"] = []
+            state["audio_clips"] = []
+            state["final_output_file_path"] = None
+            await on_progress(*current_stage)
+
+    outline = state.get("outline")
+    transcript = state.get("transcript") or []
+    if outline:
+        (output_dir / "outline.json").write_text(outline.model_dump_json())
+    if transcript:
+        (output_dir / "transcript.json").write_text(
+            json.dumps([dialogue.model_dump() for dialogue in transcript], indent=2)
+        )
+
+    return {
+        "outline": outline,
+        "transcript": transcript,
+        "final_output_file_path": state.get("final_output_file_path"),
+        "audio_clips_count": len(state.get("audio_clips") or []),
+        "output_dir": output_dir,
+    }
+
+
+async def _update_podcast_progress(
+    input_data: "PodcastGenerationInput", stage: str, percentage: int
+) -> None:
+    """Best-effort progress reporting that never fails podcast generation."""
+
+    context = input_data.execution_context
+    if not context:
+        return
+    try:
+        await repo_update(
+            "command",
+            context.command_id,
+            {"progress": {"stage": stage, "percentage": percentage}},
+        )
+    except Exception as error:
+        logger.warning(f"Could not update podcast progress: {error}")
+
+
+def _with_podcast_language_budget(provider: str, config: dict) -> dict:
+    """Give reasoning-heavy Agent Plan models room to return podcast JSON.
+
+    podcast-creator defaults to 3,000 outline tokens and 5,000 transcript
+    tokens. ``ark-code-latest`` can spend that entire budget on reasoning and
+    return ``finish_reason=length`` before emitting the structured result.
+    Keep explicit profile limits authoritative and leave other providers alone.
+    """
+
+    resolved = dict(config)
+    if (
+        provider
+        in {
+            VOLCENGINE_AGENT_PLAN_PROVIDER,
+            VOLCENGINE_AGENT_PLAN_FACTORY_PROVIDER,
+        }
+        and resolved.get("max_tokens") is None
+    ):
+        resolved["max_tokens"] = AGENT_PLAN_PODCAST_MAX_TOKENS
+    return resolved
 
 
 def build_episode_output_dir(podcasts_folder: str = PODCASTS_FOLDER) -> tuple[str, Path]:
@@ -50,6 +239,9 @@ class PodcastGenerationInput(CommandInput):
     episode_name: str
     content: str
     briefing_suffix: Optional[str] = None
+    # API submissions create the episode before queuing so it is immediately
+    # visible as pending. Kept optional for backwards-compatible direct jobs.
+    episode_id: Optional[str] = None
 
 
 class PodcastGenerationOutput(CommandOutput):
@@ -72,6 +264,7 @@ async def generate_podcast_command(
     start_time = time.time()
 
     try:
+        await _update_podcast_progress(input_data, "preparing", 5)
         logger.info(
             f"Starting podcast generation for episode: {input_data.episode_name}"
         )
@@ -136,138 +329,95 @@ async def generate_podcast_command(
             await speaker_profile.resolve_tts_config()
         )
 
+        outline_config = _with_podcast_language_budget(
+            outline_provider, outline_config
+        )
+        transcript_config = _with_podcast_language_budget(
+            transcript_provider, transcript_config
+        )
+
         logger.info(
             f"Resolved models - outline: {outline_provider}/{outline_model_name}, "
             f"transcript: {transcript_provider}/{transcript_model_name}, "
             f"tts: {tts_provider}/{tts_model_name}"
         )
 
-        # 4. Load all profiles and configure podcast-creator
-        episode_profiles = await repo_query("SELECT * FROM episode_profile")
-        speaker_profiles = await repo_query("SELECT * FROM speaker_profile")
+        # 4. Configure only the selected speaker profile. podcast-creator still
+        # requires speakers to be registered by name, but its episode settings
+        # can be passed directly to create_podcast() and should remain job-local.
+        speaker_profile_dict = full_model_dump(speaker_profile.model_dump())
+        speaker_profile_dict.update(
+            {
+                "tts_provider": tts_provider,
+                "tts_model": tts_model_name,
+                "tts_config": tts_config,
+            }
+        )
 
-        # Transform the surrealdb array into a dictionary for podcast-creator
-        episode_profiles_dict = {
-            profile["name"]: profile for profile in episode_profiles
-        }
-        speaker_profiles_dict = {
-            profile["name"]: profile for profile in speaker_profiles
-        }
-
-        # Map speaker_profile record ID -> name so podcast-creator keeps
-        # receiving speaker names (its EpisodeProfile.speaker_config is a
-        # required non-empty name string, cross-referenced against the
-        # speakers config keyed by name).
-        speaker_name_by_id = {
-            str(profile["id"]): profile["name"] for profile in speaker_profiles
-        }
-
-        # 5. Inject resolved model configs into profile dicts
-        # Resolve ALL episode profiles (podcast-creator validates all).
-        # Remove profiles that fail resolution to prevent validation errors.
-        for ep_name in list(episode_profiles_dict.keys()):
-            ep_dict = episode_profiles_dict[ep_name]
-
-            # Since migration 20, speaker_config stores a record ID (and is
-            # None when the referenced speaker profile no longer exists).
-            # Rewrite it back to the speaker name for podcast-creator; drop
-            # profiles whose reference doesn't resolve so a single orphaned
-            # profile can't fail validation for the whole config. The profile
-            # being generated always resolves: its speaker was validated above.
-            speaker_ref = ep_dict.get("speaker_config")
-            speaker_name = (
-                speaker_name_by_id.get(str(speaker_ref)) if speaker_ref else None
-            )
-            if not speaker_name and ep_name == episode_profile.name:
-                speaker_name = speaker_profile.name
-            if not speaker_name:
-                logger.warning(
-                    f"Episode profile '{ep_name}' references a speaker profile "
-                    f"that no longer exists ({speaker_ref!r}), removing from "
-                    "config to prevent validation errors"
-                )
-                del episode_profiles_dict[ep_name]
-                continue
-            ep_dict["speaker_config"] = speaker_name
-
-            try:
-                if ep_dict.get("outline_llm"):
-                    prov, model, conf = await _resolve_model_config(
-                        str(ep_dict["outline_llm"]),
-                        max_tokens=ep_dict.get("max_tokens"),
-                    )
-                    ep_dict["outline_provider"] = prov
-                    ep_dict["outline_model"] = model
-                    ep_dict["outline_config"] = conf
-                if ep_dict.get("transcript_llm"):
-                    prov, model, conf = await _resolve_model_config(
-                        str(ep_dict["transcript_llm"]),
-                        max_tokens=ep_dict.get("max_tokens"),
-                    )
-                    ep_dict["transcript_provider"] = prov
-                    ep_dict["transcript_model"] = model
-                    ep_dict["transcript_config"] = conf
-            except Exception as e:
-                logger.warning(
-                    f"Failed to resolve models for episode profile '{ep_name}', "
-                    f"removing from config to prevent validation errors: {e}"
-                )
-                del episode_profiles_dict[ep_name]
-
-        # Resolve TTS for ALL speaker profiles (podcast-creator validates all).
-        # Remove profiles that fail resolution to prevent validation errors.
-        for sp_name in list(speaker_profiles_dict.keys()):
-            sp_dict = speaker_profiles_dict[sp_name]
-            if sp_dict.get("voice_model"):
+        # Resolve optional per-speaker TTS overrides within the selected profile.
+        for speaker in speaker_profile_dict.get("speakers", []):
+            speaker_provider = tts_provider
+            if speaker.get("voice_model"):
                 try:
                     prov, model, conf = await _resolve_model_config(
-                        str(sp_dict["voice_model"])
+                        str(speaker["voice_model"])
                     )
-                    sp_dict["tts_provider"] = prov
-                    sp_dict["tts_model"] = model
-                    sp_dict["tts_config"] = conf
+                    speaker_provider = prov
+                    speaker["tts_provider"] = prov
+                    speaker["tts_model"] = model
+                    speaker["tts_config"] = conf
                 except Exception as e:
                     logger.warning(
-                        f"Failed to resolve TTS for speaker profile '{sp_name}', "
-                        f"removing from config to prevent validation errors: {e}"
+                        f"Failed to resolve per-speaker TTS for '{speaker.get('name')}': {e}"
                     )
-                    del speaker_profiles_dict[sp_name]
-                    continue
 
-            # Per-speaker TTS overrides
-            for speaker in sp_dict.get("speakers", []):
-                if speaker.get("voice_model"):
-                    try:
-                        prov, model, conf = await _resolve_model_config(
-                            str(speaker["voice_model"])
-                        )
-                        speaker["tts_provider"] = prov
-                        speaker["tts_model"] = model
-                        speaker["tts_config"] = conf
-                    except Exception as e:
-                        logger.warning(
-                            f"Failed to resolve per-speaker TTS for '{speaker.get('name')}': {e}"
-                        )
+            voice_id = str(speaker.get("voice_id") or "")
+            normalized_voice_id = _normalize_podcast_voice_id(
+                speaker_provider, voice_id
+            )
+            if normalized_voice_id != voice_id:
+                logger.info(
+                    f"Mapped legacy voice '{voice_id}' to Agent Plan voice "
+                    f"'{normalized_voice_id}' for speaker '{speaker.get('name')}'"
+                )
+                speaker["voice_id"] = normalized_voice_id
 
-        # 6. Generate briefing
+        speaker_profiles_dict = {
+            speaker_profile.name: speaker_profile_dict,
+        }
+
+        # 5. Generate briefing
         briefing = episode_profile.default_briefing
         if input_data.briefing_suffix:
             briefing += f"\n\nAdditional instructions: {input_data.briefing_suffix}"
 
-        # Create the record for the episode and associate with the ongoing command
-        episode = PodcastEpisode(
-            name=input_data.episode_name,
-            episode_profile=full_model_dump(episode_profile.model_dump()),
-            speaker_profile=full_model_dump(speaker_profile.model_dump()),
-            command=ensure_record_id(input_data.execution_context.command_id)
-            if input_data.execution_context
-            else None,
-            briefing=briefing,
-            content=input_data.content,
-            audio_file=None,
-            transcript=None,
-            outline=None,
-        )
+        # Reuse the placeholder created by the API so the queued card becomes
+        # the completed/failed episode instead of creating a duplicate. Direct
+        # command submissions without an episode_id retain the legacy fallback.
+        episode = None
+        if input_data.episode_id:
+            try:
+                episode = await PodcastEpisode.get(input_data.episode_id)
+            except Exception:
+                logger.warning(
+                    f"Queued podcast episode {input_data.episode_id} was not found; "
+                    "creating a replacement"
+                )
+
+        if episode is None:
+            episode = PodcastEpisode(
+                name=input_data.episode_name,
+                episode_profile=full_model_dump(episode_profile.model_dump()),
+                speaker_profile=full_model_dump(speaker_profile.model_dump()),
+                briefing=briefing,
+                content=input_data.content,
+                audio_file=None,
+                transcript=None,
+                outline=None,
+            )
+
+        if input_data.execution_context:
+            episode.command = ensure_record_id(input_data.execution_context.command_id)
         await episode.save()
 
         # SECURITY NOTE for future work: podcast_creator also supports
@@ -283,28 +433,37 @@ async def generate_podcast_command(
         # fixed, developer-authored template with the user text passed in
         # as a plain variable instead, matching transformation.py's fix.
         configure("speakers_config", {"profiles": speaker_profiles_dict})
-        configure("episode_config", {"profiles": episode_profiles_dict})
 
-        logger.info("Configured podcast-creator with episode and speaker profiles")
+        logger.info("Configured podcast-creator with the selected speaker profile")
 
         logger.info(f"Generated briefing (length: {len(briefing)} chars)")
 
-        # 7. Create output directory using UUID for filesystem-safe paths
+        # 6. Create output directory using UUID for filesystem-safe paths
         episode_dir_name, output_dir = build_episode_output_dir()
         output_dir.mkdir(parents=True, exist_ok=True)
 
         logger.info(f"Created output directory: {output_dir}")
 
-        # 8. Generate podcast using podcast-creator
+        # 7. Generate podcast using podcast-creator
         logger.info("Starting podcast generation with podcast-creator...")
 
-        result = await create_podcast(
+        result = await _run_podcast_graph_with_progress(
             content=input_data.content,
             briefing=briefing,
             episode_name=episode_dir_name,
-            output_dir=str(output_dir),
+            output_dir=output_dir,
             speaker_config=speaker_profile.name,
-            episode_profile=episode_profile.name,
+            outline_provider=outline_provider,
+            outline_model=outline_model_name,
+            transcript_provider=transcript_provider,
+            transcript_model=transcript_model_name,
+            num_segments=episode_profile.num_segments,
+            language=episode_profile.language,
+            outline_config=outline_config,
+            transcript_config=transcript_config,
+            on_progress=lambda stage, percentage: _update_podcast_progress(
+                input_data, stage, percentage
+            ),
         )
 
         # podcast-creator reports audio-combination failures IN-BAND: on
@@ -338,6 +497,8 @@ async def generate_podcast_command(
             # audio-combination error instead of reporting a silent success
             # for an episode with no playable audio.
             raise RuntimeError(f"Podcast audio generation failed: {audio_error}")
+
+        await _update_podcast_progress(input_data, "completed", 100)
 
         processing_time = time.time() - start_time
         logger.info(

@@ -55,7 +55,7 @@ export function usePodcastEpisodes(options?: { autoRefresh?: boolean }) {
         return false
       }
 
-      return hasActiveEpisodes(data) ? 15_000 : false
+      return hasActiveEpisodes(data) ? 3_000 : false
     },
   })
 
@@ -396,9 +396,10 @@ export function useGeneratePodcast() {
   return useMutation({
     mutationFn: (payload: PodcastGenerationRequest) =>
       podcastsApi.generatePodcast(payload),
-    onSuccess: async (response) => {
-      // Immediately refetch to show the new episode
-      await queryClient.refetchQueries({ queryKey: QUERY_KEYS.podcastEpisodes })
+    onSuccess: (response) => {
+      // The API has already persisted a queued episode. Trigger its refresh,
+      // but do not keep the mutation/dialog pending while that GET completes.
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.podcastEpisodes })
       toast({
         title: t('podcasts.generationStarted'),
         description: t('podcasts.generationStartedDesc', { name: response.episode_name }),

@@ -557,7 +557,6 @@ export const zhCN = {
     noNotes: "此笔记本中没有可用的笔记。",
     selectMode: "选择模式",
     buildContextFailed: "构建上下文失败。请检查您的选择。",
-    podcastTaskStarted: "播客生成任务已开始",
     loadingProfiles: "正在加载单集简介...",
     noProfilesFound: "未找到单集简介。在生成播客之前，请先创建一个单集简介。",
     listTitle: "播客",

@@ -458,3 +458,73 @@ class TestUpdateDefaultModels:
         assert response.status_code == 200
         assert defaults.default_chat_model == "model:new-chat"
         defaults.update.assert_awaited_once()
+
+
+class TestAutoAssignDefaults:
+    def test_replaces_stale_defaults_with_available_agent_plan_models(self, client):
+        from unittest.mock import MagicMock
+
+        defaults = MagicMock()
+        defaults.default_chat_model = "model:deleted-chat"
+        defaults.default_transformation_model = "model:deleted-transform"
+        defaults.default_tools_model = "model:deleted-tools"
+        defaults.large_context_model = "model:deleted-large"
+        defaults.default_embedding_model = "model:deleted-embedding"
+        defaults.default_text_to_speech_model = "model:deleted-tts"
+        defaults.default_speech_to_text_model = "model:deleted-stt"
+        defaults.update = AsyncMock()
+
+        models = [
+            {
+                "id": "model:agent-language",
+                "name": "ark-code-latest",
+                "provider": "volcengine_agent_plan",
+                "type": "language",
+            },
+            {
+                "id": "model:agent-embedding",
+                "name": "doubao-embedding-vision",
+                "provider": "volcengine_agent_plan",
+                "type": "embedding",
+            },
+            {
+                "id": "model:agent-tts",
+                "name": "doubao-seed-tts-2.0",
+                "provider": "volcengine_agent_plan",
+                "type": "text_to_speech",
+            },
+            {
+                "id": "model:agent-stt",
+                "name": "doubao-seed-asr-2.0",
+                "provider": "volcengine_agent_plan",
+                "type": "speech_to_text",
+            },
+        ]
+
+        with (
+            patch(
+                "api.routers.models.DefaultModels.get_instance",
+                new=AsyncMock(return_value=defaults),
+            ),
+            patch(
+                "open_notebook.database.repository.repo_query",
+                new=AsyncMock(return_value=models),
+            ),
+        ):
+            response = client.post("/api/models/auto-assign")
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "assigned": {
+                "default_chat_model": "model:agent-language",
+                "default_transformation_model": "model:agent-language",
+                "default_tools_model": "model:agent-language",
+                "large_context_model": "model:agent-language",
+                "default_embedding_model": "model:agent-embedding",
+                "default_text_to_speech_model": "model:agent-tts",
+                "default_speech_to_text_model": "model:agent-stt",
+            },
+            "skipped": [],
+            "missing": [],
+        }
+        defaults.update.assert_awaited_once()

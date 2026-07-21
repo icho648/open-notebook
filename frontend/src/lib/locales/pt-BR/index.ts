@@ -557,7 +557,6 @@ export const ptBR = {
     noNotes: "Nenhuma nota disponível neste caderno.",
     selectMode: "Selecionar modo",
     buildContextFailed: "Falha ao construir contexto. Por favor, revise suas seleções.",
-    podcastTaskStarted: "Tarefa de podcast iniciada",
     loadingProfiles: "Carregando perfis de episódio...",
     noProfilesFound: "Nenhum perfil de episódio encontrado. Crie um perfil de episódio antes de gerar um podcast.",
     listTitle: "Podcasts",

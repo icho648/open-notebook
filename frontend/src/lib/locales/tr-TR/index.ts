@@ -557,7 +557,6 @@ export const trTR = {
     noNotes: "Bu defterde not yok.",
     selectMode: "Mod seçin",
     buildContextFailed: "Bağlam oluşturulamadı. Lütfen seçimlerinizi gözden geçirin.",
-    podcastTaskStarted: "Podcast görevi başlatıldı",
     loadingProfiles: "Bölüm profilleri yükleniyor...",
     noProfilesFound: "Bölüm profili bulunamadı. Podcast oluşturmadan önce bir bölüm profili oluşturun.",
     listTitle: "Podcastler",

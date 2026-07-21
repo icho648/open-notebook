@@ -1,9 +1,9 @@
 # 火山方舟 Agent Plan 模型接入 PRD
 
 - 状态：可交付实施
-- 版本或基线：四模态接入基线（默认值展示修订）
-- 最后实质更新：2026-07-17
-- 本次变化：Agent Plan 官方 Base URL、TTS endpoint、STT endpoint 改为 placeholder 展示；空输入表示采用 provider 官方默认值，只有显式输入才形成覆盖；API Key placeholder 使用 `ark-...`
+- 版本或基线：四模态接入基线（模型发现边界修订）
+- 最后实质更新：2026-07-21
+- 本次变化：模型发现不再探测未文档化的 Agent Plan 推理 `/models`；当前凭证返回 `ark-code-latest` Language 候选与三个稳定 Embedding/TTS/STT 候选，并支持手工输入。未来实时发现必须使用独立 AK/SK 调用官方 `ListArkAgentPlanModel` 管控面接口。
 
 ## 核心摘要
 
@@ -22,11 +22,13 @@
   - Agent Plan 官方文档导航提供“接入向量化模型”和“接入语音模型”。来源：[Agent Plan 接入文档](https://www.volcengine.com/docs/82379/2516286?lang=zh)与[接入向量化模型](https://www.volcengine.com/docs/82379/2375464?lang=zh)。
   - Agent Plan 内置 `doubao-embedding-vision`，并提供 embedding API。来源：[火山引擎 Agent Plan 发布说明](https://developer.volcengine.com/articles/7641541852197945380)。
   - Agent Plan 个人版语言模型通过专用 Base URL `https://ark.cn-beijing.volces.com/api/plan/v3` 接入，可使用 `doubao-seed-2.0-pro` 或套餐支持的其它文本模型。来源：[火山引擎 Agent Plan 接入示例](https://developer.volcengine.com/articles/7639255813172772906)。
+  - 官方未文档化 Agent Plan 推理 Base URL 下的 `GET /models`；模型枚举使用管控面 `ListArkAgentPlanModel`：`POST /?Action=ListArkAgentPlanModel&Version=2024-01-01`，以 AK/SK 进行 HMAC-SHA256 签名，并从 `Result.Datas[].ModelID` 读取结果。来源：[官方接口文档](https://www.volcengine.com/docs/82379/2546385?lang=zh)与[官方 OpenAPI 定义](https://api.volcengine.com/api/common/explorer/api-swagger?ServiceCode=ark&Version=2024-01-01&APIVersion=2024-01-01&ActionName=ListArkAgentPlanModel)。
+  - 当前有效 Agent Plan Bearer Key 调用上述管控面 action 实测返回 404，而 Embedding 连接测试成功；这只证明当前凭证不能用于该枚举调用，不代表火山引擎没有模型列表接口。因此当前产品不发起远端模型枚举。
   - TTS 与 ASR 使用不同传输协议、固定资源 ID 和 `X-Api-Key` 鉴权。来源：[原始接入计划：已确认的产品边界](/Users/icho/Desktop/06-volcengine-agent-plan-speech-integration-plan.md:12)、[Agent Plan 语音接入说明](https://www.volcengine.com/docs/82379/2516286?lang=zh)、[豆包语音合成 API](https://www.volcengine.com/docs/6561/1598757?lang=zh)及[豆包流式语音识别 API](https://www.volcengine.com/docs/6561/1354869?lang=zh)。
 - **已确认决策 1**：内部 provider 名称为 `volcengine_agent_plan`，界面名称为“火山方舟 Agent Plan”，能力为 Language、Embedding、TTS、STT。
 - **已确认决策 2**：一份 Agent Plan API Key 服务四类模型。Language/Embedding 使用 Bearer 鉴权和专用 Base URL；TTS/STT 使用 `X-Api-Key` 和各自 endpoint。
-- **已确认决策 3**：Language 模型清单以 Agent Plan `/models` 的实时结果为准，不把易变化的清单固化为产品契约；用户仍可手工输入官方支持的模型名。
-- **已确认决策 4**：Embedding 首批官方候选为 `doubao-embedding-vision`；语音候选保持 `doubao-seed-tts-2.0` 与 `doubao-seed-asr-2.0`。
+- **已确认决策 3**：当前模型发现不得请求 Agent Plan 推理 `/models` 或复用 Bearer API Key 调用管控面；展示 `ark-code-latest` Language 候选与稳定 Embedding/TTS/STT 候选，并允许用户手工输入其它官方支持的 Language 模型名。未来实时发现必须新增独立 AK/SK 凭证并调用 `ListArkAgentPlanModel`。
+- **已确认决策 4**：Language 默认候选为 `ark-code-latest`，Embedding 首批官方候选为 `doubao-embedding-vision`；语音候选保持 `doubao-seed-tts-2.0` 与 `doubao-seed-asr-2.0`。
 - **已确认决策 5**：音色继续由既有 Speaker Profile 文本字段承载；不增加音色目录或新的 Speaker 数据模型。
 - **已确认决策 6**：不修改或升级三个上游库；兼容缺口在 Open Notebook 内通过本地 adapter 解决。
 - **已确认决策 7**：Agent Plan 的三个官方 URL 是 provider 默认值，不是表单预填值。创建或编辑时，未配置覆盖值的输入框保持为空并通过 placeholder 展示默认值；保存空值不复制官方地址，运行时由 provider 使用官方默认值。API Key placeholder 使用 `ark-...`。
@@ -49,8 +51,8 @@
 1. provider 注册表把 `volcengine_agent_plan` 暴露为 Language、Embedding、TTS、STT。
 2. 凭证创建和编辑表单展示 Base URL、TTS endpoint、STT endpoint；三个官方 URL 只作为 placeholder，不写入空白表单。未保存覆盖值时输入框保持为空，已保存自定义值时显示实际值；API Key placeholder 使用 `ark-...`。
 3. 未配置 Base URL 覆盖值时，provider 使用官方默认 `https://ark.cn-beijing.volces.com/api/plan/v3`；部署级可通过 `VOLCENGINE_AGENT_PLAN_BASE_URL` 显式覆盖。
-4. 使用显式凭证发现时，请求 `{base_url}/models` 并按模型能力分类；至少把 `doubao-embedding-vision` 识别为 Embedding，并合并固定 TTS/STT 候选且去重。
-5. 没有可用 Key 时不伪造远端 Language 发现结果；仍可展示不依赖实时清单的 Embedding/TTS/STT 官方候选，并允许手工注册模型名。
+4. 使用显式凭证发现时不发起远端模型枚举请求；展示 `ark-code-latest`、`doubao-embedding-vision`、`doubao-seed-tts-2.0`、`doubao-seed-asr-2.0` 四个稳定候选，并允许手工注册其它 Language 模型名。
+5. 没有可用 Key 时采用相同的四个稳定候选和手工注册行为，不伪造账号范围内的实时 Language 清单。
 6. Language 通过 OpenAI 兼容 Chat Completions 调用；Embedding 通过 OpenAI 兼容 Embeddings 调用；两者使用 `Authorization: Bearer <key>`。
 7. TTS 使用官方单向流式 HTTP 协议、固定 `seed-tts-2.0` 资源 ID；STT 使用官方 WebSocket 单流协议、固定 `volc.seedasr.sauc.duration` 资源 ID。
 8. 凭证测试保持轻量且不掩盖具体模型验证：凭证级连接测试验证已有测试模型路径；模型级连接测试分别验证所注册的四类模型。
@@ -89,8 +91,8 @@
 
 - [ ] **AC-01**：创建或编辑“火山方舟 Agent Plan”凭证时，可看到 API Key、Base URL、TTS endpoint、STT endpoint；API Key placeholder 为 `ark-...`；三个 URL 在未配置覆盖值时输入值为空、placeholder 显示对应官方默认值且保存时不复制 placeholder，已保存自定义值时显示实际值，清空自定义值后 provider 使用对应官方默认值。
 - [ ] **AC-02**：provider 元数据和界面徽标同时声明 Language、Embedding、TTS、STT；同一凭证可被四类模型关联。
-- [ ] **AC-03**：有有效 Key 时，发现流程请求 Agent Plan `{base_url}/models`，把 `doubao-embedding-vision` 分类为 Embedding、其它受支持文本生成模型分类为 Language，并合并去重后的 `doubao-seed-tts-2.0` 与 `doubao-seed-asr-2.0`；远端失败时返回可行动错误，不伪装成成功的实时发现。
-- [ ] **AC-04**：无 Key 时不返回伪造的远端 Language 清单，但可展示 `doubao-embedding-vision`、`doubao-seed-tts-2.0`、`doubao-seed-asr-2.0` 三个稳定候选；用户可手工注册其它官方支持的模型名。
+- [ ] **AC-03**：有有效 Key 时，发现流程不发起远端模型枚举请求，返回分类正确的 `ark-code-latest`、`doubao-embedding-vision`、`doubao-seed-tts-2.0`、`doubao-seed-asr-2.0` 四个稳定候选，并允许用户手工注册其它官方支持的 Language 模型名。
+- [ ] **AC-04**：无 Key 时不返回伪造的远端 Language 清单，但可展示相同的四个稳定候选；用户可手工注册其它官方支持的模型名。
 - [ ] **AC-05**：Language 模型测试和真实聊天向 `{base_url}/chat/completions` 发起异步 Bearer 请求，并使用模型关联凭证或部署级回退配置；响应可被既有 LangChain 流程消费。
 - [ ] **AC-06**：Embedding 模型测试和文本向量化向 `{base_url}/embeddings` 发起异步 Bearer 请求，返回与输入顺序一致的向量；`doubao-embedding-vision` 不会被误识别为 Language。
 - [ ] **AC-07**：TTS 凭证/模型测试获得非空音频；播客生成可使用所选火山 TTS 模型与 Speaker Profile 音色完成，并正确处理 PCM/WAV/MP3。（对应既有语音契约）
@@ -131,6 +133,6 @@
 
 ## 补充信息
 
-- 依赖与兼容性：Language/Embedding 以 Agent Plan 专用 Base URL、官方产品/向量接入资料和实时 `/models` 结果为准；语音协议以原始计划引用的官方 TTS/ASR 文档为准。
+- 依赖与兼容性：Language/Embedding 调用使用 Agent Plan 专用 Base URL；当前模型发现不请求远端接口。未来若引入实时清单，必须为官方 `ListArkAgentPlanModel` 单独建模 AK/SK、HMAC 签名和 `Result.Datas[].ModelID` 响应，不得复用推理 Bearer Key。语音协议以原始计划引用的官方 TTS/ASR 文档为准。
 - 主要风险：官方套餐模型清单和别名可能变化；Esperanto 私有模型工厂接缝可能随升级变化；进程级环境变量回退在多凭证并发中存在误选风险；真实 Agent Plan Embedding 兼容面需要 smoke test 验证。
 - 实现提示：本地 adapter 的删除条件是 Esperanto 上游提供满足同一契约的正式 provider；这不改变本 PRD 的用户可观察行为。

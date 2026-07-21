@@ -21,6 +21,7 @@ import { Credential, DiscoveredModel } from '@/lib/api/credentials'
 import { buildDiscoveredModelRegistrations } from '@/lib/model-registration'
 import { useProviders } from '@/lib/hooks/use-providers'
 import { getTypeIcon, getTypeLabel } from '@/lib/providers'
+import { getApiErrorMessage } from '@/lib/utils/error-handler'
 
 interface DiscoverModelsDialogProps {
   open: boolean
@@ -69,8 +70,7 @@ export function DiscoverModelsDialog({
         },
         onError: (error: unknown) => {
           setHasDiscovered(true)
-          const msg = error instanceof Error ? error.message : String(error)
-          setDiscoveryError(msg)
+          setDiscoveryError(getApiErrorMessage(error, t))
         },
       })
     }

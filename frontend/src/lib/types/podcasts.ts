@@ -39,6 +39,35 @@ export interface SpeakerProfile {
   speakers: SpeakerVoiceConfig[]
 }
 
+export type EpisodeProfileSetupIssue =
+  | 'outline_model'
+  | 'transcript_model'
+  | 'speaker_profile'
+  | 'voice_model'
+
+/** Return every missing dependency that would make podcast generation fail. */
+export function getEpisodeProfileSetupIssues(
+  profile: EpisodeProfile,
+  speakerProfiles: SpeakerProfile[]
+): EpisodeProfileSetupIssue[] {
+  const issues: EpisodeProfileSetupIssue[] = []
+
+  if (!profile.outline_llm) issues.push('outline_model')
+  if (!profile.transcript_llm) issues.push('transcript_model')
+
+  const speakerProfile = profile.speaker_config
+    ? speakerProfiles.find(speaker => speaker.id === profile.speaker_config)
+    : undefined
+
+  if (!speakerProfile) {
+    issues.push('speaker_profile')
+  } else if (!speakerProfile.voice_model) {
+    issues.push('voice_model')
+  }
+
+  return issues
+}
+
 /**
  * Historical profile snapshot stored on an episode at generation time.
  * Episodes generated before the legacy provider/model strings were dropped
@@ -87,6 +116,22 @@ export interface PodcastEpisode {
   created?: string | null
   job_status?: EpisodeStatus | null
   error_message?: string | null
+  progress?: PodcastProgress | null
+}
+
+export type PodcastProgressStage =
+  | 'queued'
+  | 'preparing'
+  | 'outline'
+  | 'transcript'
+  | 'audio'
+  | 'combining'
+  | 'finalizing'
+  | 'completed'
+
+export interface PodcastProgress {
+  stage: PodcastProgressStage
+  percentage: number
 }
 
 export interface PodcastGenerationRequest {

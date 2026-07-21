@@ -557,7 +557,6 @@ export const frFR = {
     noNotes: "Aucune note disponible dans ce carnet.",
     selectMode: "Sélectionner le mode",
     buildContextFailed: "Échec de la construction du contexte. Veuillez vérifier vos sélections.",
-    podcastTaskStarted: "Tâche de podcast démarrée",
     loadingProfiles: "Chargement des profils d'épisode...",
     noProfilesFound: "Aucun profil d'épisode trouvé. Créez un profil d'épisode avant de générer un podcast.",
     listTitle: "Podcasts",

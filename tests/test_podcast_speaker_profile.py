@@ -18,12 +18,15 @@ assertion is purely about WHICH speaker profile reference was resolved.
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from langchain_core.exceptions import OutputParserException
 
+from commands import podcast_commands
 from commands.podcast_commands import (
     PodcastGenerationInput,
+    _run_podcast_graph_with_progress,
     generate_podcast_command,
 )
-from open_notebook.podcasts.models import EpisodeProfile, SpeakerProfile
+from open_notebook.podcasts.models import EpisodeProfile, PodcastEpisode, SpeakerProfile
 
 
 def make_episode_profile(speaker_config="speaker_profile:from_episode"):
@@ -33,13 +36,214 @@ def make_episode_profile(speaker_config="speaker_profile:from_episode"):
     return profile
 
 
-def make_input(speaker_profile=None):
+def make_input(speaker_profile=None, episode_id=None):
     return PodcastGenerationInput(
         episode_profile="Test Episode Profile",
         speaker_profile=speaker_profile,
         episode_name="Test Episode",
         content="test content",
+        episode_id=episode_id,
     )
+
+
+def test_agent_plan_podcast_gets_a_safe_default_output_budget():
+    original = {"api_key": "secret"}
+
+    assert podcast_commands._with_podcast_language_budget(
+        "volcengine_agent_plan", original
+    ) == {"api_key": "secret", "max_tokens": 12000}
+    assert original == {"api_key": "secret"}
+
+
+def test_podcast_language_budget_respects_explicit_and_other_providers():
+    explicit = {"max_tokens": 4000}
+    assert podcast_commands._with_podcast_language_budget(
+        "volcengine_agent_plan", explicit
+    ) == explicit
+    assert podcast_commands._with_podcast_language_budget(
+        "openai", {}
+    ) == {}
+
+
+def test_agent_plan_maps_only_known_legacy_openai_voice_aliases():
+    assert podcast_commands._normalize_podcast_voice_id(
+        "volcengine_agent_plan", "nova"
+    ) == "zh_female_vv_uranus_bigtts"
+    assert podcast_commands._normalize_podcast_voice_id(
+        "volcengine-agent-plan", "alloy"
+    ) == "zh_male_dayi_saturn_bigtts"
+    assert podcast_commands._normalize_podcast_voice_id(
+        "volcengine_agent_plan", "custom-volcengine-voice"
+    ) == "custom-volcengine-voice"
+    assert podcast_commands._normalize_podcast_voice_id("openai", "nova") == "nova"
+
+
+@pytest.mark.asyncio
+async def test_streamed_podcast_graph_reports_real_stage_boundaries(tmp_path):
+    outline = Mock()
+    outline.model_dump_json.return_value = '{"segments": []}'
+    dialogue = Mock()
+    dialogue.model_dump.return_value = {"speaker": "Alex", "dialogue": "Hi"}
+    final_audio = tmp_path / "final.mp3"
+
+    async def fake_astream(*args, **kwargs):
+        yield {"generate_outline": {"outline": outline}}
+        yield {"generate_transcript": {"transcript": [dialogue]}}
+        yield {"generate_all_audio": {"audio_clips": [tmp_path / "clip.mp3"]}}
+        yield {"combine_audio": {"final_output_file_path": final_audio}}
+
+    progress = []
+
+    async def capture_progress(stage, percentage):
+        progress.append((stage, percentage))
+
+    with (
+        patch.object(podcast_commands.podcast_graph, "astream", new=fake_astream),
+        patch(
+            "commands.podcast_commands.load_speaker_config",
+            return_value=Mock(),
+        ),
+        patch(
+            "commands.podcast_commands.resolve_language_name",
+            return_value="English",
+        ),
+    ):
+        result = await _run_podcast_graph_with_progress(
+            content="content",
+            briefing="briefing",
+            episode_name="episode",
+            output_dir=tmp_path,
+            speaker_config="speakers",
+            outline_provider="openai",
+            outline_model="outline",
+            transcript_provider="openai",
+            transcript_model="transcript",
+            num_segments=3,
+            language="en-US",
+            outline_config={},
+            transcript_config={},
+            on_progress=capture_progress,
+        )
+
+    assert progress == [
+        ("outline", 10),
+        ("transcript", 25),
+        ("audio", 55),
+        ("combining", 90),
+        ("finalizing", 98),
+    ]
+    assert result["final_output_file_path"] == final_audio
+    assert result["audio_clips_count"] == 1
+    assert (tmp_path / "outline.json").exists()
+    assert (tmp_path / "transcript.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_streamed_podcast_graph_retries_invalid_structured_output(tmp_path):
+    outline = Mock()
+    outline.model_dump_json.return_value = '{"segments": []}'
+    dialogue = Mock()
+    dialogue.model_dump.return_value = {"speaker": "Alex", "dialogue": "Hi"}
+    final_audio = tmp_path / "final.mp3"
+    attempts = 0
+
+    async def fake_astream(*args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OutputParserException("Invalid json output: private model content")
+        yield {"generate_outline": {"outline": outline}}
+        yield {"generate_transcript": {"transcript": [dialogue]}}
+        yield {"generate_all_audio": {"audio_clips": [tmp_path / "clip.mp3"]}}
+        yield {"combine_audio": {"final_output_file_path": final_audio}}
+
+    progress = []
+
+    async def capture_progress(stage, percentage):
+        progress.append((stage, percentage))
+
+    with (
+        patch.object(podcast_commands.podcast_graph, "astream", new=fake_astream),
+        patch(
+            "commands.podcast_commands.load_speaker_config",
+            return_value=Mock(),
+        ),
+        patch(
+            "commands.podcast_commands.resolve_language_name",
+            return_value="English",
+        ),
+    ):
+        result = await _run_podcast_graph_with_progress(
+            content="content",
+            briefing="briefing",
+            episode_name="episode",
+            output_dir=tmp_path,
+            speaker_config="speakers",
+            outline_provider="volcengine_agent_plan",
+            outline_model="ark-code-latest",
+            transcript_provider="volcengine_agent_plan",
+            transcript_model="ark-code-latest",
+            num_segments=3,
+            language="zh-CN",
+            outline_config={},
+            transcript_config={},
+            on_progress=capture_progress,
+        )
+
+    assert attempts == 2
+    assert result["final_output_file_path"] == final_audio
+    assert progress == [
+        ("outline", 10),
+        ("outline", 10),
+        ("transcript", 25),
+        ("audio", 55),
+        ("combining", 90),
+        ("finalizing", 98),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_streamed_podcast_graph_hides_invalid_model_output_after_retries(
+    tmp_path,
+):
+    async def always_invalid(*args, **kwargs):
+        raise OutputParserException("Invalid json output: private model content")
+        yield  # pragma: no cover - make this an async generator
+
+    async def capture_progress(stage, percentage):
+        return None
+
+    with (
+        patch.object(podcast_commands.podcast_graph, "astream", new=always_invalid),
+        patch(
+            "commands.podcast_commands.load_speaker_config",
+            return_value=Mock(),
+        ),
+        patch(
+            "commands.podcast_commands.resolve_language_name",
+            return_value="English",
+        ),
+    ):
+        with pytest.raises(RuntimeError) as exc_info:
+            await _run_podcast_graph_with_progress(
+                content="content",
+                briefing="briefing",
+                episode_name="episode",
+                output_dir=tmp_path,
+                speaker_config="speakers",
+                outline_provider="volcengine_agent_plan",
+                outline_model="ark-code-latest",
+                transcript_provider="volcengine_agent_plan",
+                transcript_model="ark-code-latest",
+                num_segments=3,
+                language="zh-CN",
+                outline_config={},
+                transcript_config={},
+                on_progress=capture_progress,
+            )
+
+    assert "after 3 attempts" in str(exc_info.value)
+    assert "private model content" not in str(exc_info.value)
 
 
 class TestSpeakerProfileResolution:
@@ -194,6 +398,13 @@ class TestApiBoundaryResolvesNameToRecordId:
         speaker_profile.id = "speaker_profile:abc"
         speaker_profile.name = "Tech Experts"
 
+        saved_commands = []
+
+        async def fake_episode_save(episode):
+            if episode.id is None:
+                episode.id = "episode:queued"
+            saved_commands.append(episode.command)
+
         with (
             patch(
                 "api.podcast_service.EpisodeProfile.get_by_name",
@@ -204,6 +415,10 @@ class TestApiBoundaryResolvesNameToRecordId:
                 new=AsyncMock(return_value=speaker_profile),
             ) as mock_resolve,
             patch("api.podcast_service.submit_command") as mock_submit,
+            patch(
+                "api.podcast_service.repo_update", new=AsyncMock()
+            ) as mock_progress,
+            patch.object(PodcastEpisode, "save", new=fake_episode_save),
         ):
             mock_submit.return_value = "command:job1"
             job_id = await PodcastService.submit_generation_job(
@@ -217,6 +432,13 @@ class TestApiBoundaryResolvesNameToRecordId:
         mock_resolve.assert_awaited_once_with("Tech Experts")
         command_args = mock_submit.call_args.args[2]
         assert command_args["speaker_profile"] == "speaker_profile:abc"
+        assert command_args["episode_id"] == "episode:queued"
+        assert saved_commands == [None, "command:job1"]
+        mock_progress.assert_awaited_once_with(
+            "command",
+            "command:job1",
+            {"progress": {"stage": "queued", "percentage": 0}},
+        )
 
 
 class TestMigration20:
@@ -276,14 +498,17 @@ class TestMigration20:
         assert "speaker_config.name" in manager.down_migrations[19].sql
 
 
-class TestOrphanedProfileDoesNotPoisonConfig:
-    """One orphaned episode profile (speaker_config=None after migration 20)
-    must not fail podcast-creator's validation of the whole episode config,
-    and the profile dicts handed to podcast-creator must carry speaker NAMES
-    (its contract), not record IDs."""
+class TestSelectedProfileIsolation:
+    """Only profiles selected for this job are handed to podcast-creator.
+
+    Its configuration models validate every supplied profile, so unrelated
+    orphaned or model-less database profiles must not poison a valid job.
+    Episode settings are passed directly per call; only the selected speaker
+    profile uses podcast-creator's name-based configuration interface.
+    """
 
     @pytest.mark.asyncio
-    async def test_orphan_dropped_and_ids_rewritten_to_names(self, tmp_path):
+    async def test_only_selected_profiles_are_configured(self, tmp_path):
         episode_profile = EpisodeProfile(
             id="episode_profile:ep1",
             name="Test Episode Profile",
@@ -324,12 +549,22 @@ class TestOrphanedProfileDoesNotPoisonConfig:
                 "num_segments": 3,
             },
         ]
-        speaker_rows = [{"id": "speaker_profile:sp1", "name": "Tech Experts"}]
+        speaker_rows = [
+            {
+                "id": "speaker_profile:sp1",
+                "name": "Tech Experts",
+                "voice_model": "model:tts",
+                "speakers": [],
+            },
+            {
+                "id": "speaker_profile:unused",
+                "name": "Unused Unconfigured Profile",
+                "voice_model": None,
+                "speakers": [],
+            },
+        ]
 
-        async def fake_repo_query(query, *args, **kwargs):
-            if "episode_profile" in query:
-                return episode_rows
-            return speaker_rows
+        repo_query_mock = AsyncMock(side_effect=[episode_rows, speaker_rows])
 
         configure_calls = {}
 
@@ -337,6 +572,25 @@ class TestOrphanedProfileDoesNotPoisonConfig:
             configure_calls[key] = value
 
         resolved: tuple = ("openai", "model-name", {})
+        create_podcast_mock = AsyncMock(
+            return_value={
+                "final_output_file_path": str(
+                    tmp_path / "episodes" / "ep-dir" / "out.mp3"
+                ),
+                "transcript": {},
+                "outline": {},
+            }
+        )
+        queued_episode = PodcastEpisode(
+            id="episode:queued",
+            name="Test Episode",
+            episode_profile=episode_profile.model_dump(),
+            speaker_profile=speaker_profile.model_dump(),
+            command="command:queued",
+            briefing="brief",
+            content="test content",
+        )
+        queued_episode_get = AsyncMock(return_value=queued_episode)
 
         with (
             patch.object(
@@ -358,20 +612,14 @@ class TestOrphanedProfileDoesNotPoisonConfig:
                 new=AsyncMock(return_value=resolved),
             ),
             patch(
-                "commands.podcast_commands.repo_query", new=fake_repo_query
+                "commands.podcast_commands.repo_query",
+                new=repo_query_mock,
+                create=True,
             ),
             patch("commands.podcast_commands.configure", new=fake_configure),
             patch(
-                "commands.podcast_commands.create_podcast",
-                new=AsyncMock(
-                    return_value={
-                        "final_output_file_path": str(
-                            tmp_path / "episodes" / "ep-dir" / "out.mp3"
-                        ),
-                        "transcript": {},
-                        "outline": {},
-                    }
-                ),
+                "commands.podcast_commands._run_podcast_graph_with_progress",
+                new=create_podcast_mock,
             ),
             # audio_file is stored relative to PODCASTS_FOLDER and validated
             # at write time (#1030), so the fake output path must live under
@@ -388,17 +636,34 @@ class TestOrphanedProfileDoesNotPoisonConfig:
                 "open_notebook.podcasts.models.PodcastEpisode.save",
                 new=AsyncMock(),
             ),
+            patch.object(
+                PodcastEpisode,
+                "get",
+                new=queued_episode_get,
+            ),
         ):
-            result = await generate_podcast_command(make_input())
+            result = await generate_podcast_command(
+                make_input(episode_id="episode:queued")
+            )
 
         assert result.success is True
+        # The command must not load every profile: podcast-creator validates
+        # every supplied entry, so unrelated incomplete profiles poison an
+        # otherwise valid generation.
+        repo_query_mock.assert_not_awaited()
         # The stored/reported audio path is relative to PODCASTS_FOLDER (#1030)
         assert result.audio_file_path == "episodes/ep-dir/out.mp3"
-        episode_config = configure_calls["episode_config"]["profiles"]
-        # Orphaned profile removed instead of poisoning validation
-        assert "Orphaned Profile" not in episode_config
-        # Record ID rewritten to the speaker profile NAME for podcast-creator
-        assert (
-            episode_config["Test Episode Profile"]["speaker_config"]
-            == "Tech Experts"
-        )
+        assert result.episode_id == "episode:queued"
+        queued_episode_get.assert_awaited_once_with("episode:queued")
+        assert "episode_config" not in configure_calls
+        speaker_config = configure_calls["speakers_config"]["profiles"]
+        assert set(speaker_config) == {"Tech Experts"}
+        assert speaker_config["Tech Experts"]["speakers"][0]["voice_id"] == "v1"
+        call_kwargs = create_podcast_mock.await_args.kwargs
+        assert "episode_profile" not in call_kwargs
+        assert call_kwargs["speaker_config"] == "Tech Experts"
+        assert call_kwargs["outline_provider"] == "openai"
+        assert call_kwargs["outline_model"] == "model-name"
+        assert call_kwargs["transcript_provider"] == "openai"
+        assert call_kwargs["transcript_model"] == "model-name"
+        assert call_kwargs["num_segments"] == 3

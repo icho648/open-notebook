@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Progress } from '@/components/ui/progress'
 import { useTranslation } from '@/lib/hooks/use-translation'
 import type { TFunction } from 'i18next'
 
@@ -223,6 +224,30 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
   }
 
   const isFailed = FAILED_EPISODE_STATUSES.includes(episode.job_status as EpisodeStatus)
+  const isActive = episode.job_status === 'running'
+    || episode.job_status === 'processing'
+    || episode.job_status === 'pending'
+    || episode.job_status === 'submitted'
+  const progressPercent = Math.min(100, Math.max(0, episode.progress?.percentage ?? 0))
+  const progressLabel = (() => {
+    switch (episode.progress?.stage) {
+      case 'queued':
+        return t('podcasts.pendingLabel')
+      case 'outline':
+        return t('podcasts.outlineGeneration')
+      case 'transcript':
+        return t('podcasts.transcriptGeneration')
+      case 'audio':
+        return t('models.tts')
+      case 'completed':
+        return t('podcasts.completedLabel')
+      case 'preparing':
+      case 'combining':
+      case 'finalizing':
+      default:
+        return t('podcasts.processingLabel')
+    }
+  })()
 
   return (
     <Card className="shadow-sm">
@@ -423,6 +448,15 @@ export function EpisodeCard({ episode, onDelete, deleting, onRetry, retrying }: 
             </AlertDialog>
           </div>
         </div>
+        {isActive && episode.progress ? (
+          <div className="space-y-2" aria-label={t('common.progress')}>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">{progressLabel}</span>
+              <span className="font-medium tabular-nums">{Math.round(progressPercent)}%</span>
+            </div>
+            <Progress value={progressPercent} className="h-2" />
+          </div>
+        ) : null}
 
         {audioSrc ? (
           <audio controls preload="none" src={audioSrc} className="w-full" />

@@ -557,7 +557,6 @@ export const esES = {
     noNotes: "No hay notas disponibles en este cuaderno.",
     selectMode: "Seleccionar modo",
     buildContextFailed: "Error al construir el contexto. Por favor, revisa tus selecciones.",
-    podcastTaskStarted: "Tarea de podcast iniciada",
     loadingProfiles: "Cargando perfiles de episodio...",
     noProfilesFound: "No se encontraron perfiles de episodio. Crea un perfil de episodio antes de generar un podcast.",
     listTitle: "Podcasts",

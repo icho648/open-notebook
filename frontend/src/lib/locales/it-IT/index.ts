@@ -557,7 +557,6 @@ export const itIT = {
     noNotes: "Nessuna nota disponibile in questo quaderno.",
     selectMode: "Seleziona modalità",
     buildContextFailed: "Impossibile costruire il contesto. Rivedi le tue selezioni.",
-    podcastTaskStarted: "Attività podcast avviata",
     loadingProfiles: "Caricamento profili episodio...",
     noProfilesFound: "Nessun profilo episodio trovato. Crea un profilo episodio prima di generare un podcast.",
     listTitle: "Podcast",

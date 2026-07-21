@@ -560,7 +560,6 @@ export const deDE = {
     noNotes: "In diesem Notebook sind keine Notizen verfügbar.",
     selectMode: "Modus auswählen",
     buildContextFailed: "Kontext konnte nicht erstellt werden. Bitte prüfe deine Auswahl.",
-    podcastTaskStarted: "Podcast-Aufgabe gestartet",
     loadingProfiles: "Episodenprofile werden geladen...",
     noProfilesFound: "Keine Episodenprofile gefunden. Erstelle ein Episodenprofil, bevor du einen Podcast erzeugst.",
     listTitle: "Podcasts",

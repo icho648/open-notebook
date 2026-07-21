@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useId } from 'react'
+import { useState, useEffect, useId, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import { useTranslation } from '@/lib/hooks/use-translation'
 import { useUpdateModelDefaults, useAutoAssignDefaults } from '@/lib/hooks/use-models'
 import { Model, ModelDefaults } from '@/lib/types/models'
 import { ModelType } from '@/lib/providers'
+import { ProviderInfo } from '@/lib/api/providers'
 import { EmbeddingModelChangeDialog } from './EmbeddingModelChangeDialog'
 
 interface DefaultConfig {
@@ -33,6 +34,7 @@ interface DefaultModelSelectProps {
   available: Model[]
   currentValue?: string
   onChange: (key: keyof ModelDefaults, value: string) => void
+  providerDisplayNames: Record<string, string>
   showDescription?: boolean
 }
 
@@ -41,10 +43,12 @@ function DefaultModelSelect({
   available,
   currentValue,
   onChange,
+  providerDisplayNames,
   showDescription,
 }: DefaultModelSelectProps) {
   const { t } = useTranslation()
-  const isValid = currentValue && available.some(m => m.id === currentValue)
+  const selectedModel = available.find(model => model.id === currentValue)
+  const isValid = Boolean(selectedModel)
 
   return (
     <div className="space-y-1">
@@ -60,12 +64,15 @@ function DefaultModelSelect({
           <SelectTrigger
             id={config.id}
             className={`h-8 min-w-0 flex-1 text-xs [&>span]:min-w-0 [&>span]:truncate ${config.required && !isValid && available.length > 0 ? 'border-destructive' : ''}`}
+            title={selectedModel ? `${selectedModel.name} — ${providerDisplayNames[selectedModel.provider] || selectedModel.provider}` : undefined}
           >
             <SelectValue placeholder={
               config.required && !isValid && available.length > 0
                 ? t('models.requiredModelPlaceholder')
                 : t('models.selectModelPlaceholder')
-            } />
+            }>
+              {selectedModel?.name}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {!config.required && (
@@ -77,9 +84,11 @@ function DefaultModelSelect({
             )}
             {available.sort((a, b) => a.name.localeCompare(b.name)).map(model => (
               <SelectItem key={model.id} value={model.id}>
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                  <span className="truncate" title={model.name}>{model.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground" title={model.provider}>{model.provider}</span>
+                <div className="flex min-w-0 flex-col items-start">
+                  <span className="max-w-full truncate" title={model.name}>{model.name}</span>
+                  <span className="max-w-full truncate text-xs text-muted-foreground" title={model.provider}>
+                    {providerDisplayNames[model.provider] || model.provider}
+                  </span>
                 </div>
               </SelectItem>
             ))}
@@ -101,17 +110,23 @@ function DefaultModelSelect({
 interface DefaultModelSelectorsProps {
   models: Model[]
   defaults: ModelDefaults
+  providers: ProviderInfo[]
 }
 
 export function DefaultModelSelectors({
   models,
   defaults,
+  providers,
 }: DefaultModelSelectorsProps) {
   const { t } = useTranslation()
   const updateDefaults = useUpdateModelDefaults()
   const autoAssign = useAutoAssignDefaults()
   const { setValue, watch } = useForm<ModelDefaults>({ defaultValues: defaults })
   const generatedId = useId()
+  const providerDisplayNames = useMemo(
+    () => Object.fromEntries(providers.map(provider => [provider.name, provider.display_name])),
+    [providers],
+  )
 
   const [showEmbeddingDialog, setShowEmbeddingDialog] = useState(false)
   const [pendingEmbeddingChange, setPendingEmbeddingChange] = useState<{
@@ -205,6 +220,7 @@ export function DefaultModelSelectors({
               available={getModelsForType(config.modelType)}
               currentValue={watch(config.key) || undefined}
               onChange={handleChange}
+              providerDisplayNames={providerDisplayNames}
             />
           ))}
         </div>
@@ -220,6 +236,7 @@ export function DefaultModelSelectors({
                   available={getModelsForType(config.modelType)}
                   currentValue={watch(config.key) || undefined}
                   onChange={handleChange}
+                  providerDisplayNames={providerDisplayNames}
                   showDescription
                 />
               ))}

@@ -21,17 +21,21 @@ from open_notebook.ai.volcengine_agent_plan import (
     DEFAULT_BASE_URL,
     DEFAULT_STT_ENDPOINT,
     DEFAULT_TTS_ENDPOINT,
+    DEFAULT_TTS_VOICE,
     EMBEDDING_MODEL,
     FACTORY_PROVIDER,
+    LANGUAGE_MODEL,
     PROVIDER,
     STT_MODEL,
     STT_RESOURCE_ID,
     TTS_MODEL,
     TTS_RESOURCE_ID,
+    TTS_VOICES,
     VolcengineAgentPlanEmbeddingModel,
     VolcengineAgentPlanLanguageModel,
     VolcengineAgentPlanSpeechToTextModel,
     VolcengineAgentPlanTextToSpeechModel,
+    _safe_langchain_error,
     request_config,
     resolve_config,
     runtime_config,
@@ -63,6 +67,19 @@ def test_factory_registers_all_four_modalities():
         "text_to_speech",
     ):
         assert FACTORY_PROVIDER in AIFactory._provider_modules[modality]
+
+
+def test_language_length_finish_reason_is_reported_as_token_limit():
+    length_error_class = type("LengthFinishReasonError", (Exception,), {})
+    error = length_error_class("provider body must stay hidden")
+    error.response = SimpleNamespace(status_code=200)
+
+    safe = _safe_langchain_error(error)
+
+    assert isinstance(safe, ExternalServiceError)
+    assert "output token limit reached" in str(safe)
+    assert "status=200" not in str(safe)
+    assert "provider body" not in str(safe)
 
 
 def test_empty_overrides_use_official_defaults(monkeypatch):
@@ -364,6 +381,8 @@ def test_tts_request_uses_model_name_only_as_candidate(explicit_config):
     assert model.model_name == TTS_MODEL
     assert TTS_RESOURCE_ID == "seed-tts-2.0"
     assert TTS_RESOURCE_ID != model.model_name
+    assert DEFAULT_TTS_VOICE in model.available_voices
+    assert model.available_voices == TTS_VOICES
     payload = model._request("hello", "speaker-id", "mp3", 24000)
     assert payload["req_params"]["speaker"] == "speaker-id"
     assert "resource" not in payload["req_params"]
@@ -639,6 +658,31 @@ async def test_discovery_without_key_returns_only_stable_candidates():
     discovered = await discover_with_config(PROVIDER, {})
 
     assert {(item["name"], item["model_type"]) for item in discovered} == {
+        (LANGUAGE_MODEL, "language"),
+        (EMBEDDING_MODEL, "embedding"),
+        (TTS_MODEL, "text_to_speech"),
+        (STT_MODEL, "speech_to_text"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_discovery_with_key_does_not_probe_inference_models_endpoint(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda *args, **kwargs: pytest.fail(
+            "Agent Plan discovery must not make an inference HTTP request"
+        ),
+    )
+
+    discovered = await discover_with_config(
+        PROVIDER, {"api_key": "ark-test"}
+    )
+
+    assert {(item["name"], item["model_type"]) for item in discovered} == {
+        (LANGUAGE_MODEL, "language"),
         (EMBEDDING_MODEL, "embedding"),
         (TTS_MODEL, "text_to_speech"),
         (STT_MODEL, "speech_to_text"),
@@ -676,94 +720,6 @@ async def test_provider_connection_test_uses_embedding_model_path(
         "message": "Embedding dimensions: 3",
     }
     embed.assert_awaited_once_with(["Open Notebook connection test"])
-
-
-@pytest.mark.asyncio
-async def test_discovery_merges_remote_models_and_classifies_embedding(
-    monkeypatch,
-):
-    class FakeResponse:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            return {
-                "data": [
-                    {"id": "doubao-seed-2.0-pro"},
-                    {"id": EMBEDDING_MODEL},
-                    {"id": TTS_MODEL},
-                ]
-            }
-
-    class FakeClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            pass
-
-        async def get(self, *args, **kwargs):
-            return FakeResponse()
-
-    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
-    monkeypatch.setattr(
-        "open_notebook.ai.volcengine_agent_plan.validate_url",
-        lambda *args, **kwargs: _completed(),
-    )
-
-    discovered = await discover_with_config(
-        PROVIDER, {"api_key": "ark-test"}
-    )
-    by_name = {item["name"]: item for item in discovered}
-
-    assert by_name[EMBEDDING_MODEL]["model_type"] == "embedding"
-    assert by_name["doubao-seed-2.0-pro"]["model_type"] == "language"
-    assert set(by_name) == {
-        "doubao-seed-2.0-pro",
-        EMBEDDING_MODEL,
-        TTS_MODEL,
-        STT_MODEL,
-    }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("payload", ["invalid-json", []])
-async def test_discovery_malformed_success_response_is_typed_protocol_error(
-    payload, monkeypatch
-):
-    class FakeResponse:
-        status_code = 200
-
-        @staticmethod
-        def json():
-            if payload == "invalid-json":
-                raise json.JSONDecodeError("invalid", "x", 0)
-            return payload
-
-    class FakeClient:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            pass
-
-        async def get(self, *args, **kwargs):
-            return FakeResponse()
-
-    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
-    monkeypatch.setattr(
-        "open_notebook.ai.volcengine_agent_plan.validate_url",
-        lambda *args, **kwargs: _completed(),
-    )
-
-    with pytest.raises(ExternalServiceError, match="protocol"):
-        await discover_with_config(PROVIDER, {"api_key": "ark-test"})
 
 
 async def _completed():

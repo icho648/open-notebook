@@ -119,6 +119,7 @@ class PodcastEpisodeResponse(BaseModel):
     created: Optional[str] = None
     job_status: Optional[str] = None
     error_message: Optional[str] = None
+    progress: Optional[dict] = None
 
 
 @router.post("/podcasts/generate", response_model=PodcastGenerationResponse)
@@ -205,11 +206,13 @@ async def list_podcast_episodes():
             # Get job status and error message if available
             job_status = None
             error_message = None
+            progress = None
             if episode.command:
                 detail = details_by_command.get(str(episode.command))
                 if detail is not None:
                     job_status = detail["status"]
                     error_message = detail["error_message"]
+                    progress = detail.get("progress")
                 else:
                     job_status = "unknown"
             else:
@@ -243,6 +246,7 @@ async def list_podcast_episodes():
                     created=str(episode.created) if episode.created else None,
                     job_status=job_status,
                     error_message=error_message,
+                    progress=progress,
                 )
             )
 
@@ -268,11 +272,13 @@ async def get_podcast_episode(episode_id: str):
         # Get job status and error message if available
         job_status = None
         error_message = None
+        progress = None
         if episode.command:
             try:
                 detail = await episode.get_job_detail()
                 job_status = detail["status"]
                 error_message = detail["error_message"]
+                progress = detail.get("progress")
             except Exception:
                 job_status = "unknown"
         else:
@@ -307,6 +313,7 @@ async def get_podcast_episode(episode_id: str):
             created=str(episode.created) if episode.created else None,
             job_status=job_status,
             error_message=error_message,
+            progress=progress,
         )
 
     except HTTPException:

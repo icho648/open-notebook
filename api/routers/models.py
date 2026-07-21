@@ -757,6 +757,9 @@ async def auto_assign_defaults():
             "SELECT * FROM model ORDER BY provider, name",
             {},
         )
+        available_model_ids = {
+            str(model["id"]) for model in all_models if model.get("id")
+        }
 
         # Group models by type
         models_by_type: Dict[str, List[Dict]] = {
@@ -787,8 +790,8 @@ async def auto_assign_defaults():
         missing: List[str] = []
 
         for slot_name, model_type, current_value in slot_configs:
-            if current_value:
-                # Slot already has a value
+            if current_value and str(current_value) in available_model_ids:
+                # Only keep defaults that still reference a registered model.
                 skipped.append(slot_name)
                 continue
 

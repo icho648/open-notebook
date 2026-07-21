@@ -1,16 +1,20 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { AlertTriangle, Loader2 } from 'lucide-react'
 import { useQueries } from '@tanstack/react-query'
 
 import { useNotebooks } from '@/lib/hooks/use-notebooks'
-import { useEpisodeProfiles, useGeneratePodcast } from '@/lib/hooks/use-podcasts'
+import { useEpisodeProfiles, useGeneratePodcast, useSpeakerProfiles } from '@/lib/hooks/use-podcasts'
 import { chatApi } from '@/lib/api/chat'
 import { sourcesApi } from '@/lib/api/sources'
 import { notesApi } from '@/lib/api/notes'
 import { NoteResponse, SourceListResponse } from '@/lib/types/api'
-import { PodcastGenerationRequest } from '@/lib/types/podcasts'
+import {
+  EpisodeProfileSetupIssue,
+  getEpisodeProfileSetupIssues,
+  PodcastGenerationRequest,
+} from '@/lib/types/podcasts'
 import { QUERY_KEYS } from '@/lib/api/query-client'
 import { useToast } from '@/lib/hooks/use-toast'
 import { useTranslation } from '@/lib/hooks/use-translation'
@@ -68,6 +72,34 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
     () => episodeProfilesQuery.episodeProfiles ?? [],
     [episodeProfilesQuery.episodeProfiles]
   )
+  const speakerProfilesQuery = useSpeakerProfiles(episodeProfiles)
+  const speakerProfiles = useMemo(
+    () => speakerProfilesQuery.speakerProfiles ?? [],
+    [speakerProfilesQuery.speakerProfiles]
+  )
+
+  const profileSetupIssues = useMemo(
+    () => new Map(
+      episodeProfiles.map(profile => [
+        profile.id,
+        getEpisodeProfileSetupIssues(profile, speakerProfiles),
+      ])
+    ),
+    [episodeProfiles, speakerProfiles]
+  )
+
+  const setupIssueLabel = useCallback((issue: EpisodeProfileSetupIssue) => {
+    switch (issue) {
+      case 'outline_model':
+        return t('podcasts.outlineModel')
+      case 'transcript_model':
+        return t('podcasts.transcriptModel')
+      case 'voice_model':
+        return t('podcasts.voiceModel')
+      case 'speaker_profile':
+        return t('podcasts.speakerProfile')
+    }
+  }, [t])
 
   // Fetch sources and notes for notebooks using useQueries
   const sourcesQueries = useQueries({
@@ -407,6 +439,16 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
     // migration, and speaker_config_name is null when it no longer resolves
     // (e.g. the speaker profile was deleted) - block both with a clear toast.
     const speakerProfileRef = selectedEpisodeProfile.speaker_config
+    const setupIssues = profileSetupIssues.get(selectedEpisodeProfile.id) ?? []
+    if (setupIssues.length > 0) {
+      toast({
+        title: t('podcasts.setupRequired'),
+        description: setupIssues.map(setupIssueLabel).join(', '),
+        variant: 'destructive',
+      })
+      return
+    }
+
     if (!speakerProfileRef || !selectedEpisodeProfile.speaker_config_name) {
       toast({
         title: t('podcasts.speakerProfileMissing'),
@@ -436,14 +478,7 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
         briefing_suffix: instructions.trim() ? instructions.trim() : undefined,
       }
 
-      // mutateAsync resolves only after the mutation's onSuccess handler has
-      // awaited the episode list refetch, so it is safe to close immediately.
       await generatePodcast.mutateAsync(payload)
-
-      toast({
-        title: t('common.success'),
-        description: t('podcasts.podcastTaskStarted'),
-      })
 
       onOpenChange(false)
       resetState()
@@ -465,6 +500,8 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
     onOpenChange,
     resetState,
     selectedEpisodeProfile,
+    profileSetupIssues,
+    setupIssueLabel,
     toast,
     t,
   ])
@@ -509,7 +546,7 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
               <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
                 {t('podcasts.episodeSettings')}
               </h3>
-              {episodeProfilesQuery.isLoading ? (
+              {episodeProfilesQuery.isLoading || speakerProfilesQuery.isLoading ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" /> {t('podcasts.loadingProfiles')}
                 </div>
@@ -530,11 +567,24 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
                         <SelectValue placeholder={t('podcasts.episodeProfilePlaceholder')} />
                       </SelectTrigger>
                       <SelectContent>
-                        {episodeProfiles.map((profile) => (
-                          <SelectItem key={profile.id} value={profile.id}>
-                            {profile.name}
-                          </SelectItem>
-                        ))}
+                        {episodeProfiles.map((profile) => {
+                          const issues = profileSetupIssues.get(profile.id) ?? []
+                          const disabled = issues.length > 0
+
+                          return (
+                            <SelectItem key={profile.id} value={profile.id} disabled={disabled}>
+                              <div className="flex flex-col items-start">
+                                <span>{profile.name}</span>
+                                {disabled ? (
+                                  <span className="flex items-center gap-1 text-xs text-amber-600">
+                                    <AlertTriangle className="h-3 w-3" />
+                                    {t('podcasts.setupRequired')}: {issues.map(setupIssueLabel).join(', ')}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </SelectItem>
+                          )
+                        })}
                       </SelectContent>
                     </Select>
                     {selectedEpisodeProfile && (

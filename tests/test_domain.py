@@ -27,7 +27,7 @@ from open_notebook.domain.notebook import (
 )
 from open_notebook.domain.transformation import Transformation
 from open_notebook.exceptions import InvalidInputError
-from open_notebook.podcasts.models import EpisodeProfile, SpeakerProfile
+from open_notebook.podcasts.models import EpisodeProfile, PodcastEpisode, SpeakerProfile
 
 # ============================================================================
 # TEST SUITE 1: RecordModel Singleton Pattern
@@ -490,6 +490,10 @@ class TestPodcastService:
             submitted_args.update(command_args)
             return "command:podcast"
 
+        async def fake_episode_save(episode):
+            if episode.id is None:
+                episode.id = "episode:queued"
+
         fake_commands_module = ModuleType("commands.podcast_commands")
         # The real commands/__init__.py runs `from .podcast_commands import
         # generate_podcast_command` when the package is imported, so the fake
@@ -500,7 +504,13 @@ class TestPodcastService:
 
         with (
             patch.object(
-                EpisodeProfile, "get_by_name", new=AsyncMock(return_value=object())
+                EpisodeProfile,
+                "get_by_name",
+                new=AsyncMock(
+                    return_value=SimpleNamespace(
+                        name="Episode", default_briefing="Brief"
+                    )
+                ),
             ),
             patch.object(
                 SpeakerProfile,
@@ -518,6 +528,8 @@ class TestPodcastService:
                 SourceInsight, "get_for_sources", new=classmethod(fake_get_for_sources)
             ),
             patch("api.podcast_service.submit_command", new=fake_submit_command),
+            patch("api.podcast_service.repo_update", new=AsyncMock()),
+            patch.object(PodcastEpisode, "save", new=fake_episode_save),
             patch.dict(
                 sys.modules, {"commands.podcast_commands": fake_commands_module}
             ),

@@ -46,7 +46,6 @@ from open_notebook.exceptions import (
     OpenNotebookError,
     RateLimitError,
 )
-from open_notebook.utils.url_validation import validate_url
 
 PROVIDER = "volcengine_agent_plan"
 FACTORY_PROVIDER = "volcengine-agent-plan"
@@ -62,8 +61,41 @@ DEFAULT_STT_ENDPOINT = (
 TTS_MODEL = "doubao-seed-tts-2.0"
 TTS_RESOURCE_ID = "seed-tts-2.0"
 DEFAULT_TTS_VOICE = "zh_female_vv_uranus_bigtts"
+TTS_VOICES = {
+    "zh_female_vv_uranus_bigtts": Voice(
+        id="zh_female_vv_uranus_bigtts",
+        name="Vivi 2.0",
+        gender="FEMALE",
+        language_code="zh-CN",
+    ),
+    "zh_male_dayi_saturn_bigtts": Voice(
+        id="zh_male_dayi_saturn_bigtts",
+        name="大壹",
+        gender="MALE",
+        language_code="zh-CN",
+    ),
+    "zh_male_ruyayichen_saturn_bigtts": Voice(
+        id="zh_male_ruyayichen_saturn_bigtts",
+        name="儒雅逸辰",
+        gender="MALE",
+        language_code="zh-CN",
+    ),
+    "zh_female_santongyongns_saturn_bigtts": Voice(
+        id="zh_female_santongyongns_saturn_bigtts",
+        name="流畅女声",
+        gender="FEMALE",
+        language_code="zh-CN",
+    ),
+    "zh_female_mizai_saturn_bigtts": Voice(
+        id="zh_female_mizai_saturn_bigtts",
+        name="黑猫侦探社咪仔",
+        gender="FEMALE",
+        language_code="zh-CN",
+    ),
+}
 STT_MODEL = "doubao-seed-asr-2.0"
 STT_RESOURCE_ID = "volc.seedasr.sauc.duration"
+LANGUAGE_MODEL = "ark-code-latest"
 EMBEDDING_MODEL = "doubao-embedding-vision"
 
 _REQUEST_CONFIG: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
@@ -241,13 +273,20 @@ def config_for_modality(config: Dict[str, Any], modality: str) -> Dict[str, Any]
 async def discover_models(
     config: Optional[Dict[str, Any]] = None, *, allow_env: bool = False
 ) -> List[Dict[str, Any]]:
-    """Discover live Agent Plan models and merge stable non-listing candidates."""
+    """Return stable candidates without probing an undocumented inference route."""
 
-    supplied = dict(config or {})
-    api_key = supplied.get("api_key")
-    if not api_key and allow_env:
-        api_key = os.getenv("VOLCENGINE_AGENT_PLAN_API_KEY")
-    stable = [
+    # Live Agent Plan model enumeration is a control-plane operation named
+    # ListArkAgentPlanModel, not GET {DEFAULT_BASE_URL}/models. Supporting it
+    # later requires separate AK/SK credential fields, HMAC-SHA256 signing, and
+    # parsing Result.Datas[].ModelID. Never reuse the inference Bearer API key.
+    # See docs/PRD/2026-07-16-volcengine-agent-plan-speech-integration.md.
+    _ = config, allow_env
+    return [
+        {
+            "name": LANGUAGE_MODEL,
+            "provider": PROVIDER,
+            "model_type": "language",
+        },
         {
             "name": EMBEDDING_MODEL,
             "provider": PROVIDER,
@@ -264,73 +303,6 @@ async def discover_models(
             "model_type": "speech_to_text",
         },
     ]
-    if not api_key:
-        return stable
-
-    base_url = supplied.get("base_url")
-    if not base_url and allow_env:
-        base_url = os.getenv("VOLCENGINE_AGENT_PLAN_BASE_URL")
-    endpoint = f"{str(base_url or DEFAULT_BASE_URL).rstrip('/')}/models"
-    try:
-        await validate_url(endpoint, PROVIDER)
-    except ValueError as exc:
-        raise ConfigurationError(str(exc)) from None
-
-    try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.get(
-                endpoint,
-                headers={"Authorization": f"Bearer {api_key}"},
-            )
-        if response.status_code >= 400:
-            raise _safe_error(
-                "model discovery",
-                status_code=response.status_code,
-                category=(
-                    "model listing unavailable"
-                    if response.status_code == 404
-                    else None
-                ),
-            )
-        data = response.json()
-    except OpenNotebookError:
-        raise
-    except httpx.TimeoutException as exc:
-        raise _safe_error("model discovery", cause=exc) from None
-    except httpx.NetworkError as exc:
-        raise _safe_error("model discovery", cause=exc) from None
-    except (json.JSONDecodeError, TypeError):
-        raise ExternalServiceError(
-            "Volcengine Agent Plan model discovery returned an invalid protocol response"
-        ) from None
-
-    if not isinstance(data, dict) or not isinstance(data.get("data", []), list):
-        raise ExternalServiceError(
-            "Volcengine Agent Plan model discovery returned an invalid protocol response"
-        )
-
-    remote = []
-    for item in data.get("data", []):
-        if not isinstance(item, dict):
-            raise ExternalServiceError(
-                "Volcengine Agent Plan model discovery returned an invalid protocol response"
-            )
-        model_name = item.get("id")
-        if model_name:
-            remote.append(
-                {
-                    "name": model_name,
-                    "provider": PROVIDER,
-                    "model_type": (
-                        "embedding"
-                        if model_name == EMBEDDING_MODEL
-                        else "language"
-                    ),
-                    "description": item.get("name"),
-                }
-            )
-    merged = {item["name"]: item for item in [*remote, *stable]}
-    return list(merged.values())
 
 
 def _safe_error(
@@ -600,6 +572,11 @@ class _SafeAgentPlanChatOpenAI(ChatOpenAI):
 
 
 def _safe_langchain_error(exc: BaseException) -> OpenNotebookError:
+    if type(exc).__name__ == "LengthFinishReasonError":
+        return _safe_error(
+            "language",
+            category="output token limit reached",
+        )
     response = getattr(exc, "response", None)
     status = getattr(response, "status_code", None)
     if status is None:
@@ -762,9 +739,7 @@ class VolcengineAgentPlanTextToSpeechModel(TextToSpeechModel):
 
     @property
     def available_voices(self) -> Dict[str, Voice]:
-        # Agent Plan voice IDs are user-selected in Speaker Profile and change
-        # independently of this provider adapter.
-        return {}
+        return TTS_VOICES.copy()
 
     def _get_models(self) -> List[Model]:
         return [

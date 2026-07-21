@@ -557,7 +557,6 @@ export const zhTW = {
     noNotes: "此筆記本中沒有可用的筆記。",
     selectMode: "選擇模式",
     buildContextFailed: "構建上下文失敗。請檢查您的選擇。",
-    podcastTaskStarted: "播客生成任務已開始",
     loadingProfiles: "正在載入單集簡介...",
     noProfilesFound: "未找到單集簡介。在生成播客之前，請先建立一個單集簡介。",
     listTitle: "播客",

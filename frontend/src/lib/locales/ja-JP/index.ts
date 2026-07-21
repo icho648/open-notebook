@@ -557,7 +557,6 @@ export const jaJP = {
     noNotes: "このノートブックにはノートがありません。",
     selectMode: "モードを選択",
     buildContextFailed: "コンテキストの構築に失敗しました。選択内容を確認してください。",
-    podcastTaskStarted: "ポッドキャストタスクを開始しました",
     loadingProfiles: "エピソードプロファイルを読み込み中...",
     noProfilesFound: "エピソードプロファイルが見つかりません。ポッドキャストを生成する前にエピソードプロファイルを作成してください。",
     listTitle: "ポッドキャスト",

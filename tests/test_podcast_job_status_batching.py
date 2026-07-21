@@ -57,8 +57,37 @@ class TestGetJobDetailsForCommandsUnit:
 
         mock_query.assert_awaited_once()
         assert result == {
-            "command:a": {"status": "completed", "error_message": None},
-            "command:b": {"status": "failed", "error_message": "boom"},
+            "command:a": {
+                "status": "completed",
+                "error_message": None,
+                "progress": None,
+            },
+            "command:b": {
+                "status": "failed",
+                "error_message": "boom",
+                "progress": None,
+            },
+        }
+
+    @pytest.mark.asyncio
+    async def test_progress_is_returned_with_the_batched_status(self):
+        fake_rows = [
+            {
+                "id": "command:a",
+                "status": "running",
+                "error_message": None,
+                "progress": {"stage": "transcript", "percentage": 25},
+            }
+        ]
+        with patch(
+            "open_notebook.podcasts.models.repo_query",
+            new=AsyncMock(return_value=fake_rows),
+        ):
+            result = await PodcastEpisode.get_job_details_for_commands(["command:a"])
+
+        assert result["command:a"]["progress"] == {
+            "stage": "transcript",
+            "percentage": 25,
         }
 
     @pytest.mark.asyncio
@@ -227,3 +256,29 @@ class TestListPodcastEpisodesUsesBatchedLookup:
 
         assert response[0].job_status == "failed"
         assert response[0].error_message == "kaboom"
+
+    @pytest.mark.asyncio
+    async def test_progress_propagates_from_batch_result(self):
+        episode = make_episode(command="command:running", suffix="running")
+        batch_result = {
+            "command:running": {
+                "status": "running",
+                "error_message": None,
+                "progress": {"stage": "audio", "percentage": 55},
+            }
+        }
+
+        with (
+            patch(
+                "api.routers.podcasts.PodcastService.list_episodes",
+                new=AsyncMock(return_value=[episode]),
+            ),
+            patch.object(
+                PodcastEpisode,
+                "get_job_details_for_commands",
+                new=AsyncMock(return_value=batch_result),
+            ),
+        ):
+            response = await list_podcast_episodes()
+
+        assert response[0].progress == {"stage": "audio", "percentage": 55}

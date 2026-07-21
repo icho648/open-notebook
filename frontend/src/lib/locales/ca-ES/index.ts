@@ -557,7 +557,6 @@ export const caES = {
     noNotes: "No hi ha notes disponibles en aquest quadern.",
     selectMode: "Selecciona el mode",
     buildContextFailed: "Ha fallat la construcció del context. Revisa les teves seleccions.",
-    podcastTaskStarted: "S'ha iniciat la tasca del podcast",
     loadingProfiles: "S'estan carregant els perfils d'episodi...",
     noProfilesFound: "No s'ha trobat cap perfil d'episodi. Crea un perfil d'episodi abans de generar un podcast.",
     listTitle: "Podcasts",

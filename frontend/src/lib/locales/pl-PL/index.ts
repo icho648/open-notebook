@@ -557,7 +557,6 @@ export const plPL = {
     noNotes: "Brak dostępnych notatek w tym notatniku.",
     selectMode: "Wybierz tryb",
     buildContextFailed: "Nie udało się zbudować kontekstu. Sprawdź swoje zaznaczenia.",
-    podcastTaskStarted: "Zadanie podcastu rozpoczęte",
     loadingProfiles: "Ładowanie profili odcinków...",
     noProfilesFound: "Nie znaleziono profili odcinków. Utwórz profil odcinka przed wygenerowaniem podcastu.",
     listTitle: "Podcasty",

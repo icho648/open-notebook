@@ -44,6 +44,35 @@ function renderAndOpenDetails(episode: PodcastEpisode) {
 }
 
 describe('EpisodeCard model details', () => {
+  it('shows persisted stage progress for an active episode', () => {
+    render(
+      <EpisodeCard
+        episode={makeEpisode({
+          job_status: 'running',
+          progress: { stage: 'transcript', percentage: 25 },
+        })}
+        onDelete={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('podcasts.transcriptGeneration')).toBeInTheDocument()
+    expect(screen.getByText('25%')).toBeInTheDocument()
+    expect(screen.getByLabelText('common.progress')).toBeInTheDocument()
+  })
+
+  it('does not show progress for a completed episode', () => {
+    render(
+      <EpisodeCard
+        episode={makeEpisode({
+          progress: { stage: 'completed', percentage: 100 },
+        })}
+        onDelete={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByLabelText('common.progress')).not.toBeInTheDocument()
+  })
+
   it('renders API-resolved model display fields for new episodes', () => {
     renderAndOpenDetails(
       makeEpisode({

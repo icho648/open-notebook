@@ -5,8 +5,10 @@ from loguru import logger
 from pydantic import BaseModel
 from surreal_commands import get_command_status, submit_command
 
+from open_notebook.database.repository import repo_update
 from open_notebook.domain.notebook import Notebook
 from open_notebook.podcasts.models import EpisodeProfile, PodcastEpisode, SpeakerProfile
+from open_notebook.utils.model_utils import full_model_dump
 
 
 class PodcastGenerationRequest(BaseModel):
@@ -43,6 +45,7 @@ class PodcastService:
         briefing_suffix: Optional[str] = None,
     ) -> str:
         """Submit a podcast generation job for background processing"""
+        queued_episode: Optional[PodcastEpisode] = None
         try:
             # Validate episode profile exists
             episode_profile = await EpisodeProfile.get_by_name(episode_profile_name)
@@ -76,6 +79,38 @@ class PodcastService:
                     "Content is required - provide either content or notebook_id"
                 )
 
+            briefing = getattr(episode_profile, "default_briefing", "")
+            if not isinstance(briefing, str):
+                briefing = ""
+            if briefing_suffix:
+                briefing += f"\n\nAdditional instructions: {briefing_suffix}"
+
+            def profile_snapshot(profile: Any) -> dict:
+                """Serialize a profile for the queued episode snapshot."""
+                model_dump = getattr(profile, "model_dump", None)
+                if callable(model_dump):
+                    snapshot = full_model_dump(model_dump())
+                    if isinstance(snapshot, dict):
+                        return snapshot
+                return {"name": profile.name}
+
+            # Persist the episode before submitting the command so the UI can
+            # show it as queued even when the worker is busy or offline. The
+            # worker receives this ID and updates the same record.
+            queued_episode = PodcastEpisode(
+                name=episode_name,
+                episode_profile=profile_snapshot(episode_profile),
+                speaker_profile=profile_snapshot(speaker_profile),
+                briefing=briefing,
+                content=str(content),
+                audio_file=None,
+                transcript=None,
+                outline=None,
+            )
+            await queued_episode.save()
+            if not queued_episode.id:
+                raise ValueError("Failed to create queued podcast episode")
+
             # Prepare command arguments (speaker profile as record ID)
             command_args = {
                 "episode_profile": episode_profile_name,
@@ -83,6 +118,7 @@ class PodcastService:
                 "episode_name": episode_name,
                 "content": str(content),
                 "briefing_suffix": briefing_suffix,
+                "episode_id": str(queued_episode.id),
             }
 
             # Ensure command modules are imported before submitting
@@ -100,12 +136,51 @@ class PodcastService:
             if not job_id:
                 raise ValueError("Failed to get job_id from submit_command")
             job_id_str = str(job_id)
+
+            # surreal-commands uses a schemaless command table. Seed a
+            # job-owned progress payload so the episode is visibly queued
+            # before a worker claims it.
+            try:
+                await repo_update(
+                    "command",
+                    job_id_str,
+                    {"progress": {"stage": "queued", "percentage": 0}},
+                )
+            except Exception as progress_error:
+                logger.warning(
+                    "Podcast command was submitted but initial progress could "
+                    f"not be recorded: {progress_error}"
+                )
+
+            # Link the already-visible queued episode to the command. If this
+            # best-effort update loses a race with the worker, the worker also
+            # sets the command reference when it loads the placeholder.
+            queued_episode.command = job_id_str
+            try:
+                await queued_episode.save()
+            except Exception as save_error:
+                logger.warning(
+                    "Podcast command was submitted but its queued episode "
+                    f"could not be linked immediately: {save_error}"
+                )
+
             logger.info(
                 f"Submitted podcast generation job: {job_id_str} for episode '{episode_name}'"
             )
             return job_id_str
 
         except Exception as e:
+            # A command that was successfully submitted owns its placeholder;
+            # otherwise remove the unqueued record so it cannot accumulate as
+            # an invisible orphan.
+            if queued_episode and queued_episode.id and not queued_episode.command:
+                try:
+                    await queued_episode.delete()
+                except Exception as cleanup_error:
+                    logger.warning(
+                        "Failed to clean up queued podcast episode after "
+                        f"submission error: {cleanup_error}"
+                    )
             logger.error(f"Failed to submit podcast generation job: {e}")
             raise HTTPException(
                 status_code=500,

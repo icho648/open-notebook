@@ -116,7 +116,7 @@ export default function ApiKeysPage() {
 
           {/* Default Model Selectors */}
           {models && defaults && (
-            <DefaultModelSelectors models={models} defaults={defaults} />
+            <DefaultModelSelectors models={models} defaults={defaults} providers={providers ?? []} />
           )}
 
           {/* Provider Cards */}
