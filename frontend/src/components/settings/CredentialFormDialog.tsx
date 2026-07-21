@@ -46,7 +46,7 @@ export function CredentialFormDialog({
   const isOpenAICompatible = provider === 'openai_compatible'
   const isVolcengineAgentPlan = provider === 'volcengine_agent_plan'
   const requiresApiKey =
-    !isVertex && !isOllama && !isOpenAICompatible && !isVolcengineAgentPlan
+    !isVertex && !isOllama && !isOpenAICompatible
 
   const [name, setName] = useState('')
   const [apiKey, setApiKey] = useState('')

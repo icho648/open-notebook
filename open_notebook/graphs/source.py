@@ -95,7 +95,14 @@ async def content_process(state: SourceState) -> dict:
         if defaults.default_speech_to_text_model:
             stt_model = await Model.get(defaults.default_speech_to_text_model)
             if stt_model:
-                config_kwargs["audio_provider"] = stt_model.provider
+                # content-core registers the Agent Plan speech adapter under
+                # the hyphenated ``volcengine-agent-plan`` key while the
+                # model record stores the underscored form. ``ModelManager``
+                # normalizes underscores when looking up adapters, so do the
+                # same here before handing the provider off.
+                config_kwargs["audio_provider"] = stt_model.provider.replace(
+                    "_", "-"
+                )
                 config_kwargs["audio_model"] = stt_model.name
                 logger.debug(
                     f"Using speech-to-text model: {stt_model.provider}/{stt_model.name}"

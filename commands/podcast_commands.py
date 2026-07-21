@@ -64,6 +64,21 @@ def _normalize_podcast_voice_id(provider: str, voice_id: str) -> str:
     return AGENT_PLAN_LEGACY_VOICE_ALIASES.get(voice_id, voice_id)
 
 
+def _normalize_provider_for_esperanto(provider: str) -> str:
+    """Map DB provider ids to the Esperanto adapter registration key.
+
+    Esperanto registers the Agent Plan adapters under the hyphenated
+    ``volcengine-agent-plan`` key, while model records store the
+    underscored ``volcengine_agent_plan`` form. ``ModelManager``
+    performs the same normalization before invoking Esperanto; the
+    podcast pipeline must do it explicitly because we pass providers
+    straight through to ``podcast_creator`` config and its graph
+    nodes.
+    """
+
+    return provider.replace("_", "-")
+
+
 async def _run_podcast_graph_with_progress(
     *,
     content: str,
@@ -329,6 +344,14 @@ async def generate_podcast_command(
             await speaker_profile.resolve_tts_config()
         )
 
+        # Esperanto registers Agent Plan under the hyphenated key
+        # (``volcengine-agent-plan``) while DB model rows store the
+        # underscored form. ``ModelManager`` normalizes before lookup;
+        # mirror that here so the graph can resolve the adapter.
+        outline_provider = _normalize_provider_for_esperanto(outline_provider)
+        transcript_provider = _normalize_provider_for_esperanto(transcript_provider)
+        tts_provider = _normalize_provider_for_esperanto(tts_provider)
+
         outline_config = _with_podcast_language_budget(
             outline_provider, outline_config
         )
@@ -362,6 +385,7 @@ async def generate_podcast_command(
                     prov, model, conf = await _resolve_model_config(
                         str(speaker["voice_model"])
                     )
+                    prov = _normalize_provider_for_esperanto(prov)
                     speaker_provider = prov
                     speaker["tts_provider"] = prov
                     speaker["tts_model"] = model
