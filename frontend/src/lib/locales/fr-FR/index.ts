@@ -559,6 +559,8 @@ export const frFR = {
     buildContextFailed: "Échec de la construction du contexte. Veuillez vérifier vos sélections.",
     loadingProfiles: "Chargement des profils d'épisode...",
     noProfilesFound: "Aucun profil d'épisode trouvé. Créez un profil d'épisode avant de générer un podcast.",
+    speakerProfilesLoadFailedTitle: "Impossible de charger les profils de locuteur",
+    speakerProfilesLoadFailedDescription: "Sans la liste à jour des profils de locuteur, nous ne pouvons pas vérifier quels profils d'épisode sont prêts. Réessayez la requête ou vérifiez la connexion à l'API.",
     listTitle: "Podcasts",
     listDesc: "Suivez les épisodes générés et gérez les profils réutilisables.",
     chooseAView: "Choisir une vue",

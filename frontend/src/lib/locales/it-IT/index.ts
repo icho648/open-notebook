@@ -559,6 +559,8 @@ export const itIT = {
     buildContextFailed: "Impossibile costruire il contesto. Rivedi le tue selezioni.",
     loadingProfiles: "Caricamento profili episodio...",
     noProfilesFound: "Nessun profilo episodio trovato. Crea un profilo episodio prima di generare un podcast.",
+    speakerProfilesLoadFailedTitle: "Impossibile caricare i profili relatore",
+    speakerProfilesLoadFailedDescription: "Senza l'elenco più recente dei profili relatore non possiamo verificare quali profili episodio sono pronti. Riprova la richiesta o controlla la connessione all'API.",
     listTitle: "Podcast",
     listDesc: "Tieni traccia degli episodi generati e gestisci i profili riutilizzabili.",
     chooseAView: "Scegli una vista",

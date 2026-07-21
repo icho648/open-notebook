@@ -557,6 +557,8 @@ export const enUS = {
     buildContextFailed: "Failed to build context. Please review your selections.",
     loadingProfiles: "Loading episode profiles...",
     noProfilesFound: "No episode profiles found. Create an episode profile before generating a podcast.",
+    speakerProfilesLoadFailedTitle: "Could not load speaker profiles",
+    speakerProfilesLoadFailedDescription: "Without the latest speaker profile list we can't verify which episode profiles are ready to generate. Retry the request, or check the API connection.",
     listTitle: "Podcasts",
     listDesc: "Keep track of generated episodes and manage reusable profiles.",
     chooseAView: "Choose a view",

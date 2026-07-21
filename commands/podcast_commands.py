@@ -16,6 +16,7 @@ from open_notebook.ai.volcengine_agent_plan import (
 )
 from open_notebook.config import PODCASTS_FOLDER
 from open_notebook.database.repository import ensure_record_id, repo_update
+from open_notebook.exceptions import NotFoundError
 from open_notebook.podcasts.audio_paths import to_relative_audio_path
 from open_notebook.podcasts.models import (
     EpisodeProfile,
@@ -418,15 +419,27 @@ async def generate_podcast_command(
         # Reuse the placeholder created by the API so the queued card becomes
         # the completed/failed episode instead of creating a duplicate. Direct
         # command submissions without an episode_id retain the legacy fallback.
+        # If the caller passed an explicit episode_id, the placeholder MUST
+        # resolve: silently creating a replacement either resurrects an
+        # episode the user already deleted (the queued command would keep
+        # it alive) or hides a transient DB lookup failure behind a
+        # duplicate card. Fail loudly so the job is marked failed and the
+        # user can retry against the correct id.
+        # Note: ObjectModel.get maps every failure (not-found, transient DB
+        # error, deserialization issue) onto NotFoundError, so we cannot
+        # distinguish them here. Either way failing the command is safer
+        # than resurrecting a deleted placeholder; a transient retry is
+        # easy via POST /podcasts/episodes/{id}/retry.
         episode = None
         if input_data.episode_id:
             try:
                 episode = await PodcastEpisode.get(input_data.episode_id)
-            except Exception:
-                logger.warning(
-                    f"Queued podcast episode {input_data.episode_id} was not found; "
-                    "creating a replacement"
-                )
+            except NotFoundError as exc:
+                raise ValueError(
+                    f"Queued podcast episode {input_data.episode_id} could "
+                    f"not be loaded; aborting instead of creating a "
+                    f"duplicate placeholder. Reason: {exc}"
+                ) from None
 
         # Refresh the snapshot fields even when reusing a placeholder: while
         # the job waits, the user may have edited the episode or speaker

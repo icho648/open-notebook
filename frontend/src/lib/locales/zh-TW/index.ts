@@ -559,6 +559,8 @@ export const zhTW = {
     buildContextFailed: "構建上下文失敗。請檢查您的選擇。",
     loadingProfiles: "正在載入單集簡介...",
     noProfilesFound: "未找到單集簡介。在生成播客之前，請先建立一個單集簡介。",
+    speakerProfilesLoadFailedTitle: "無法載入講者簡介",
+    speakerProfilesLoadFailedDescription: "沒有最新的講者簡介清單就無法判斷哪些單集簡介可以產生。請重試要求，或檢查 API 連線。",
     listTitle: "播客",
     listDesc: "跟踪生成的單集並管理可重複使用的簡介。",
     chooseAView: "選擇視圖",

@@ -559,6 +559,8 @@ export const caES = {
     buildContextFailed: "Ha fallat la construcció del context. Revisa les teves seleccions.",
     loadingProfiles: "S'estan carregant els perfils d'episodi...",
     noProfilesFound: "No s'ha trobat cap perfil d'episodi. Crea un perfil d'episodi abans de generar un podcast.",
+    speakerProfilesLoadFailedTitle: "No s'han pogut carregar els perfils de locutor",
+    speakerProfilesLoadFailedDescription: "Sense la llista més recent de perfils de locutor no podem verificar quins perfils d'episodi estan a punt per generar. Torneu-ho a provar o comproveu la connexió amb l'API.",
     listTitle: "Podcasts",
     listDesc: "Fes un seguiment dels episodis generats i gestiona els perfils reutilitzables.",
     chooseAView: "Tria una vista",

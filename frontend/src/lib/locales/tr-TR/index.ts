@@ -559,6 +559,8 @@ export const trTR = {
     buildContextFailed: "Bağlam oluşturulamadı. Lütfen seçimlerinizi gözden geçirin.",
     loadingProfiles: "Bölüm profilleri yükleniyor...",
     noProfilesFound: "Bölüm profili bulunamadı. Podcast oluşturmadan önce bir bölüm profili oluşturun.",
+    speakerProfilesLoadFailedTitle: "Konuşmacı profilleri yüklenemedi",
+    speakerProfilesLoadFailedDescription: "En güncel konuşmacı profili listesi olmadan hangi bölüm profillerinin hazır olduğunu doğrulayamayız. İsteği yeniden deneyin veya API bağlantısını kontrol edin.",
     listTitle: "Podcastler",
     listDesc: "Oluşturulan bölümleri takip edin ve yeniden kullanılabilir profilleri yönetin.",
     chooseAView: "Bir görünüm seçin",

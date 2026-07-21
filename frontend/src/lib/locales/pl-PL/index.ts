@@ -559,6 +559,8 @@ export const plPL = {
     buildContextFailed: "Nie udało się zbudować kontekstu. Sprawdź swoje zaznaczenia.",
     loadingProfiles: "Ładowanie profili odcinków...",
     noProfilesFound: "Nie znaleziono profili odcinków. Utwórz profil odcinka przed wygenerowaniem podcastu.",
+    speakerProfilesLoadFailedTitle: "Nie udało się załadować profili lektora",
+    speakerProfilesLoadFailedDescription: "Bez aktualnej listy profili lektora nie możemy sprawdzić, które profile odcinków są gotowe. Spróbuj ponownie lub sprawdź połączenie z API.",
     listTitle: "Podcasty",
     listDesc: "Śledź wygenerowane odcinki i zarządzaj wielokrotnego użytku profilami.",
     chooseAView: "Wybierz widok",

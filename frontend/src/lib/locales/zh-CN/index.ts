@@ -559,6 +559,8 @@ export const zhCN = {
     buildContextFailed: "构建上下文失败。请检查您的选择。",
     loadingProfiles: "正在加载单集简介...",
     noProfilesFound: "未找到单集简介。在生成播客之前，请先创建一个单集简介。",
+    speakerProfilesLoadFailedTitle: "无法加载说话人简介",
+    speakerProfilesLoadFailedDescription: "没有最新的说话人简介列表，无法判断哪些单集简介可以生成。请重试请求，或检查 API 连接。",
     listTitle: "播客",
     listDesc: "跟踪生成的单集并管理可重复使用的简介。",
     chooseAView: "选择视图",

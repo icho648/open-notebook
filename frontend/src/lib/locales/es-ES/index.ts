@@ -559,6 +559,8 @@ export const esES = {
     buildContextFailed: "Error al construir el contexto. Por favor, revisa tus selecciones.",
     loadingProfiles: "Cargando perfiles de episodio...",
     noProfilesFound: "No se encontraron perfiles de episodio. Crea un perfil de episodio antes de generar un podcast.",
+    speakerProfilesLoadFailedTitle: "No se pudieron cargar los perfiles de locutor",
+    speakerProfilesLoadFailedDescription: "Sin la lista más reciente de perfiles de locutor no podemos verificar qué perfiles de episodio están listos para generar. Reintenta la solicitud o comprueba la conexión con la API.",
     listTitle: "Podcasts",
     listDesc: "Lleva un registro de los episodios generados y gestiona perfiles reutilizables.",
     chooseAView: "Elige una vista",

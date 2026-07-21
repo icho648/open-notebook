@@ -559,6 +559,8 @@ export const jaJP = {
     buildContextFailed: "コンテキストの構築に失敗しました。選択内容を確認してください。",
     loadingProfiles: "エピソードプロファイルを読み込み中...",
     noProfilesFound: "エピソードプロファイルが見つかりません。ポッドキャストを生成する前にエピソードプロファイルを作成してください。",
+    speakerProfilesLoadFailedTitle: "話者プロファイルを読み込めませんでした",
+    speakerProfilesLoadFailedDescription: "最新の話者プロファイル一覧がないため、生成可能なエピソードプロファイルを確認できません。リクエストを再試行するか、API接続を確認してください。",
     listTitle: "ポッドキャスト",
     listDesc: "生成されたエピソードを追跡し、再利用可能なプロファイルを管理します。",
     chooseAView: "表示を選択",

@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle, AlertCircle, Loader2 } from 'lucide-react'
 import { useQueries } from '@tanstack/react-query'
+import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 
 import { useNotebooks } from '@/lib/hooks/use-notebooks'
 import { useEpisodeProfiles, useGeneratePodcast, useSpeakerProfiles } from '@/lib/hooks/use-podcasts'
@@ -550,6 +551,22 @@ export function GeneratePodcastDialog({ open, onOpenChange }: GeneratePodcastDia
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" /> {t('podcasts.loadingProfiles')}
                 </div>
+              ) : speakerProfilesQuery.isError ? (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle>{t('podcasts.speakerProfilesLoadFailedTitle')}</AlertTitle>
+                  <AlertDescription className="flex flex-col gap-2 text-sm">
+                    <span>{t('podcasts.speakerProfilesLoadFailedDescription')}</span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-fit"
+                      onClick={() => speakerProfilesQuery.refetch()}
+                    >
+                      {t('common.retry')}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
               ) : episodeProfiles.length === 0 ? (
                 <div className="rounded-lg border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
                   {t('podcasts.noProfilesFound')}

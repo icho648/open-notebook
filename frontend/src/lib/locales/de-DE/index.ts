@@ -562,6 +562,8 @@ export const deDE = {
     buildContextFailed: "Kontext konnte nicht erstellt werden. Bitte prüfe deine Auswahl.",
     loadingProfiles: "Episodenprofile werden geladen...",
     noProfilesFound: "Keine Episodenprofile gefunden. Erstelle ein Episodenprofil, bevor du einen Podcast erzeugst.",
+    speakerProfilesLoadFailedTitle: "Sprecherprofile konnten nicht geladen werden",
+    speakerProfilesLoadFailedDescription: "Ohne die aktuelle Liste der Sprecherprofile können wir nicht prüfen, welche Episodenprofile bereit sind. Versuche die Anfrage erneut oder prüfe die API-Verbindung.",
     listTitle: "Podcasts",
     listDesc: "Behalte erzeugte Episoden im Blick und verwalte wiederverwendbare Profile.",
     chooseAView: "Ansicht auswählen",
