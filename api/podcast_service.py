@@ -152,17 +152,34 @@ class PodcastService:
                     f"not be recorded: {progress_error}"
                 )
 
-            # Link the already-visible queued episode to the command. If this
-            # best-effort update loses a race with the worker, the worker also
-            # sets the command reference when it loads the placeholder.
+            # Link the already-visible queued episode to the command. The list endpoint
+            # (api/routers/podcasts.py) filters out episodes without a `command`
+            # reference, so a placeholder whose second save fails would be
+            # orphaned: surreal-commands owns the queued job but the UI never
+            # surfaces the card. On save failure we delete the placeholder
+            # directly (the outer cleanup path checks `queued_episode.command`
+            # which we just set in memory) and re-raise so the API reports a
+            # failure rather than returning an unlinked card.
             queued_episode.command = job_id_str
             try:
                 await queued_episode.save()
             except Exception as save_error:
-                logger.warning(
+                logger.error(
                     "Podcast command was submitted but its queued episode "
-                    f"could not be linked immediately: {save_error}"
+                    f"could not be linked; rolling back placeholder: "
+                    f"{save_error}"
                 )
+                try:
+                    await queued_episode.delete()
+                except Exception as cleanup_error:
+                    logger.warning(
+                        "Failed to clean up queued podcast episode after "
+                        f"link failure: {cleanup_error}"
+                    )
+                raise ValueError(
+                    f"Failed to link queued podcast episode to command: "
+                    f"{save_error}"
+                ) from save_error
 
             logger.info(
                 f"Submitted podcast generation job: {job_id_str} for episode '{episode_name}'"
